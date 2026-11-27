@@ -1,11 +1,12 @@
 import { active, current, role, type Project, type Store } from './store.ts'
 import { canonical, check, clean, clone, conflict, fixture, hash, id, integer, langKey, now } from './common.ts'
 import { contracts, manifest, schema, validateAgent } from './contracts.ts'
-import { addAsset, buildDeliveryManifest, fitsBoard, languageOf, put, requireStep, sameShotInputs, validateLines } from './workflow.ts'
+import { addAsset, apply, buildDeliveryManifest, fitsBoard, languageOf, put, requireStep, sameShotInputs, validateLines } from './workflow.ts'
 import { dashscope, dashscopeConfig, providerConfigStatus, realEnabled, speechModelFor, UnknownProviderResult, validateConfig, voiceFor, wanCapabilities } from './dashscope.ts'
 import { cropVideoRight, mockImage, mockMusic, mockSpeech, mockVideo, render, renderSceneLayout } from './media.ts'
 import { composeSkillPrompt, productionSkill } from './production-skills.ts'
 import { sequelBindings, wardrobeDescriptions } from './episodes.ts'
+import { layoutClearanceProblems } from './scene-layout.ts'
 
 const ok = (result: any, issues = []) => ({ status: 'ok', result, issues })
 const source = (kind: string, ref: string) => ({ kind, ref })
@@ -15,10 +16,55 @@ const settings = (brief: any) => {
 }
 const sum = (shots: any[]) => shots.reduce((total, shot) => total + shot.duration_ms, 0)
 const findLine = (cut: any[], id: string) => cut.find(shot => shot.dialogue.some((line: any) => line.line_id === id))
-const simpleMode = new Set(['reference', 'keyframe', 'repaint', 'location_reference', 'prop_reference', 'location_view', 'blocking_plan', 'layout_render', 'video', 'crop', 'translate', 'dubbing', 'preview', 'assemble', 'music', 'rough'])
-const via: Record<string, string> = { reference: 'art', keyframe: 'art', repaint: 'art', location_reference: 'art', prop_reference: 'art', location_view: 'art', blocking_plan: 'art', video: 'vfx', preview: 'post', assemble: 'post' }
+const simpleMode = new Set(['reference', 'keyframe', 'repaint', 'location_reference', 'prop_reference', 'location_view', 'blocking_plan', 'layout_plan', 'prop_plan', 'layout_render', 'video', 'crop', 'translate', 'dubbing', 'preview', 'assemble', 'music', 'rough'])
+const via: Record<string, string> = { reference: 'art', keyframe: 'art', repaint: 'art', location_reference: 'art', prop_reference: 'art', location_view: 'art', blocking_plan: 'art', layout_plan: 'art', prop_plan: 'art', video: 'vfx', preview: 'post', assemble: 'post' }
+const initialDispatchRequest = '根据当前已提交的 Brief 安排制片 Agent 生成人物草稿，再安排创意 Agent 生成候选。返回 dispatch 数组 [\"producer\",\"creative\"]，完成后由编导检查、提交运营确认。'
 const imageTasks = new Set(['reference', 'keyframe', 'repaint', 'location_reference', 'prop_reference', 'location_view', 'blocking_plan'])
 const mediaKindFor = (task: string) => task === 'video' ? 'video' : imageTasks.has(task) ? 'image' : null
+const sceneGroupKey = (scene: string) => clean(scene).split(/[·，,；;]/)[0].trim()
+const stableSceneGroupId = (value: string) => {
+  let digest = 2166136261
+  for (const character of value) digest = Math.imul(digest ^ character.codePointAt(0)!, 16777619)
+  return 'scene_' + (digest >>> 0).toString(36)
+}
+const sceneGroupForShot = (shot: any) => clean(shot?.scene_group_id) || stableSceneGroupId(sceneGroupKey(shot?.scene) || clean(shot?.shot_id))
+export function sceneViewPlan(shots: any[]) {
+  const repeated = shots.length > 1
+  const content = shots.map(shot => [shot.scene, shot.framing, shot.camera, shot.start_state, shot.action, shot.end_state].filter(Boolean).join(' ')).join(' ')
+  const exterior = /(室外|外景|户外|草地|草坪|公园|路边|街道|马路|广场|河岸|海边|沙滩|操场|田野|巷口|校门|天桥|车站外)/.test(content)
+  const interior = /(室内|屋内|店内|房间|客厅|卧室|厨房|办公室|走廊|仓库|车厢|电梯|大堂|照相馆|咖啡馆|餐厅|教室|车间)/.test(content)
+  const moving = /(走进|走出|走向|跑向|跑过|穿过|绕过|拖起|推向|退到|起身|蹲下|来到|经过|移动|转身|停下)/.test(content) ||
+    shots.some(shot => shot.start_state && shot.end_state && shot.start_state !== shot.end_state)
+  const cast = new Set(shots.flatMap(shot => shot.character_ids ?? []))
+  const distinctCameras = new Set(shots.map(shot => clean(shot.camera)).filter(Boolean)).size
+  const spatialPressure = moving || distinctCameras > 1 || (cast.size > 1 && repeated)
+  const needsTechnicalLayout = repeated && interior && !exterior && spatialPressure
+  const needsOverhead = repeated && (needsTechnicalLayout || /(俯拍|俯视|顶拍|正上方)/.test(content))
+  const needsEntrance = repeated && /(进门|入口|推门|走进|从门口|门后进入)/.test(content)
+  const needsReverse = repeated && (/(反打|背面|背后|反向|相反方向)/.test(content) || (needsTechnicalLayout && distinctCameras > 1))
+  return {
+    repeated,
+    needsTechnicalLayout,
+    needsOverhead,
+    needsEntrance,
+    needsReverse,
+    usage: repeated ? 'multi_use' : 'one_off',
+    master_views: ['primary', ...(needsOverhead ? ['overhead'] : []), ...(needsEntrance ? ['entrance'] : []), ...(needsReverse ? ['reverse'] : [])],
+  }
+}
+const scenePrimaryRequest = (group: string, count: number) => `为场景组“${group}”生成一张可供 ${count} 个分镜复用的主视角场景参考。只生成一张完整、无拼贴、无分格的照片，不包含俯视图、进门图或反向图。锁定空间结构、固定物位置、材质、光源方向和时间，画面不出现人物。`
+function layoutIsCalibrated(p: Project, asset: any, primaryRef: string | null | undefined) {
+  if (asset?.reference_kind !== 'layout' || !primaryRef) return false
+  if (asset.source_location && asset.source_location !== primaryRef) return false
+  if (asset.calibration_mode === 'manual') return false
+  const plan = asset.layout_plan_job_id ? p.jobs[asset.layout_plan_job_id] : null
+  const layout = plan?.result?.data?.layout ?? plan?.result?.response?.result?.layout
+  return plan?.state === 'succeeded' &&
+    plan.vision_calibrated === true &&
+    plan.plan.input?.layout_context?.primary_view?.asset_ref === primaryRef &&
+    !plan.result?.response?.issues?.some((issue: any) => issue.code === 'camera_target_conflict') &&
+    Array.isArray(layout?.clearance_zones) && layout.clearance_zones.length > 0 && layoutClearanceProblems(layout).length === 0
+}
 
 export function canQueryOriginal(job: any) {
   if (job.config?.adapter !== 'dashscope') return job.scenario === 'timeout'
@@ -28,20 +74,24 @@ function shotAssets(p: Project, board: any, shot: any) {
   const bindings = board.data.production?.[shot.shot_id] ?? {}
   const { location, prop, layout } = bindings
   const wardrobe = wardrobeDescriptions(p, bindings)
-  return { references: { ...(location ? { location } : {}), ...(prop ? { prop } : {}) }, ...(layout ? { layout: {ref:layout,geometry:p.assets[layout]?.layout_spec} } : {}), ...(wardrobe.length ? { wardrobe } : {}) }
+  const props = [...new Set([...Object.values(bindings.props ?? {}), ...(prop ? [prop] : [])])]
+  const legacySingleProp = prop && props.length === 1
+  const calibratedLayout = layoutIsCalibrated(p, p.assets[layout], location) ? layout : null
+  return { references: { ...(location ? { location } : {}), ...(legacySingleProp ? { prop } : {}) },
+    ...(props.length ? { props } : {}), ...(calibratedLayout ? { layout: {ref:calibratedLayout,geometry:p.assets[calibratedLayout]?.layout_spec} } : {}), ...(wardrobe.length ? { wardrobe } : {}) }
 }
 const outputTypes: Record<string, string> = { creative: 'concept', writer: 'script', storyboard: 'storyboard' }
 const mockDurations = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 12000]
 const directorCheckpoints: Record<string, number> = { brief:1, concept:1, script:2, storyboard:3, cut:4, language:5, delivery:6 }
-const directorJobLabels: Record<string, string> = { producer:'制片整理', creative:'创意策划', writer:'编剧', storyboard:'分镜', reference:'角色参考', location_reference:'场景参考', prop_reference:'道具参考', location_view:'场景新视角', blocking_plan:'调度示意', layout_render:'俯视布局', keyframe:'关键帧', repaint:'关键帧局部重绘', video:'镜头生成', quality:'历史质检（已停用）', content_review:'历史内容审核（已停用）', translate:'翻译', dubbing:'配音', preview:'同步预览', assemble:'成片合成' }
+const directorJobLabels: Record<string, string> = { producer:'制片整理', creative:'创意策划', writer:'编剧', storyboard:'分镜', reference:'角色参考', location_reference:'场景主视角', prop_reference:'道具参考', location_view:'场景视角', blocking_plan:'本镜调度', layout_plan:'场景空间方案', prop_plan:'道具规划', layout_render:'技术俯视坐标图', keyframe:'关键帧', repaint:'关键帧局部重绘', video:'镜头生成', translate:'翻译', dubbing:'配音', preview:'同步预览', assemble:'成片合成' }
 function directorBlockers(p: Project, target: any) {
   const blockers: any[] = []
   const jobs = Object.values(p.jobs).sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
   const latest = new Map<string, any>()
   for (const job of jobs) latest.set([job.plan.task,job.plan.shot_id,job.plan.language,job.plan.line?.line_id].join('|'), job)
-  const pending = jobs.filter(job => !['quality','content_review'].includes(job.plan.task) &&
-    (['queued','running','awaiting_query'].includes(job.state) ||
-      (job.state === 'failed' && latest.get([job.plan.task,job.plan.shot_id,job.plan.language,job.plan.line?.line_id].join('|'))?.id === job.id)))
+  const pending = jobs.filter(job =>
+    ['queued','running','awaiting_query'].includes(job.state) ||
+    (job.state === 'failed' && latest.get([job.plan.task,job.plan.shot_id,job.plan.language,job.plan.line?.line_id].join('|'))?.id === job.id))
   for (const job of pending.slice(-12)) {
     blockers.push({
       code: job.state === 'awaiting_query' ? 'unverifiable' : 'manual_review',
@@ -90,11 +140,13 @@ function context(p: Project, body: any) {
   if (task === 'music') return args
   if (task === 'producer') {
     const draftArtifact = current(p, 'brief_draft')
-    const draft = draftArtifact?.data ?? brief?.data ?? p.brief
+    if (body.use_submitted_brief) conflict(brief, '请先提交 Brief')
+    const sourceBrief = body.use_submitted_brief ? brief : draftArtifact ?? brief
+    const draft = sourceBrief?.data ?? p.brief
     check(clean(draft.raw) || clean(draft.source_script), '请先保存 Brief 原文', 'brief')
     const { goal, theme, target_duration_ms, aspect_ratio, target_languages } = draft
     set({ raw_brief: draft.raw || null, source_script: draft.source_script || null,
-      project_settings: { goal, theme, target_duration_ms, aspect_ratio, target_languages } }, [source('brief', draftArtifact?.ref ?? brief?.ref)])
+      project_settings: { goal, theme, target_duration_ms, aspect_ratio, target_languages } }, [source('brief', sourceBrief?.ref)])
   } else {
     conflict(brief, '请先提交 Brief')
   }
@@ -109,15 +161,115 @@ function context(p: Project, body: any) {
     bind('board', confirmed.artifact_ref)
     return { ...args, shot_id: asset.shot_id, crop: { asset_ref: asset.ref, right_percent: body.crop_right_percent } }
   }
+  if (task === 'layout_plan') {
+    const scriptCheck = requireStep(p, 2), script = p.artifacts[scriptCheck.artifact_ref], board = current(p, 'storyboard')
+    const requested = board?.data.shots.find((shot: any) => shot.shot_id === body.shot_id)
+    const shot = requested ?? board?.data.shots[0]
+    check(script && board && shot, '请先确认剧情剧本并启用分镜', 'shot_id')
+    const group = sceneGroupForShot(shot)
+    const members = board.data.shots.filter((candidate: any) => sceneGroupForShot(candidate) === group)
+    const sources = [source('script', script.ref), source('storyboard', board.ref)]
+    const primaryRef = clean(body.main_ref) || board.data.production?.[shot.shot_id]?.location || null
+    const primaryAsset = primaryRef ? p.assets[primaryRef] : null
+    const primaryJob = primaryAsset?.job_id ? p.jobs[primaryAsset.job_id] : null
+    const primaryPrompt = primaryJob?.provider_receipts?.compiled_request?.prompt ??
+      primaryJob?.result?.response?.result?.image_prompt ??
+      (primaryRef ? '已选定主视角，但未保存可读取的生成提示词；不得据此补造未在主视角中出现的结构。' : '')
+    const primaryView = primaryRef && primaryAsset?.kind === 'image' ? {
+      asset_ref:primaryRef,
+      prompt:primaryPrompt,
+      composition:primaryJob?.result?.response?.result?.composition ?? null,
+    } : null
+    if (primaryView) sources.push(source('media', primaryRef))
+    set({
+      mode:'layout',
+      characters: script.data.characters,
+      character_references:[],
+      shot:null,
+      visual_style:'真人写实，空间、固定物和剧情道具遵循已确认剧本',
+      aspect_ratio:common.aspect_ratio,
+      layout_context:{
+        scene_group_id:group,
+        scene_name:sceneGroupKey(shot.scene) || group,
+        coordinate_system:'x: 0=left, 10=right; y: 0=south/bottom, 8=north/top; N=+y; S=-y; E=+x; W=-x',
+        primary_view:primaryView,
+        beats:script.data.beats.map((beat:any)=>({beat_id:beat.beat_id,scene:beat.scene,action:beat.action,emotion:beat.emotion})),
+        shots:members.map((member:any)=>({
+          shot_id:member.shot_id, scene_group_id:group, scene:member.scene, framing:member.framing, camera:member.camera,
+          start_state:member.start_state, action:member.action, end_state:member.end_state,
+          character_ids:member.character_ids,
+        })),
+      },
+    }, sources)
+    bind('check2', scriptCheck.ref)
+    bind('board', board.ref)
+    return { ...args, shot_id: shot.shot_id }
+  }
+  if (task === 'prop_plan') {
+    const scriptCheck = requireStep(p, 2), script = p.artifacts[scriptCheck.artifact_ref], board = current(p, 'storyboard')
+    check(script && board, '请先确认剧本并转换分镜', 'shot_id')
+    const sources = [source('script', script.ref), source('storyboard', board.ref)]
+    set({
+      mode:'prop_plan',
+      characters:script.data.characters,
+      character_references:[],
+      shot:null,
+      visual_style:'真人写实，剧情道具遵循已确认剧本',
+      aspect_ratio:common.aspect_ratio,
+      prop_context:{
+        beats:script.data.beats.map((beat:any)=>({
+          beat_id:beat.beat_id,scene:beat.scene,action:beat.action,emotion:beat.emotion,
+          dialogue:beat.dialogue.map((line:any)=>{
+            const speaker=script.data.characters.find((person:any)=>person.character_id===line.speaker_id)
+            return (speaker?.name ?? line.speaker_id)+'：'+line.text
+          }),
+        })),
+        shots:board.data.shots.map((shot:any)=>({
+          shot_id:shot.shot_id,scene_group_id:sceneGroupForShot(shot),scene:shot.scene,framing:shot.framing,
+          start_state:shot.start_state,action:shot.action,end_state:shot.end_state,
+        })),
+      },
+    }, sources)
+    bind('check2',scriptCheck.ref)
+    bind('board',board.ref)
+    return { ...args, shot_id:board.data.shots[0].shot_id }
+  }
   if (task === 'layout_render') {
     const script = requireStep(p, 2), board = current(p, 'storyboard')
     const shot = board?.data.shots.find((s: any) => s.shot_id === body.shot_id)
     const location = board?.data.production?.[body.shot_id]?.location
-    check(shot && p.assets[location]?.kind === 'image', '请先绑定场景参考', 'shot_id')
-    const layout=body.layout
-    check(layout && layout.confirmed === true && clean(layout.note) && Array.isArray(layout.objects) && layout.objects.length >= 1 && layout.objects.length <= 20 && Array.isArray(layout.people) && layout.people.length <= 10, '请确认布局、填写推断说明和至少一个固定物', 'layout')
+    const primaryRef = clean(body.primary_ref) || location || null
+    const layoutPlanJobId = clean(body.layout_plan_job_id) || null
+    const layoutPlanJob = layoutPlanJobId ? p.jobs[layoutPlanJobId] : null
+    check(shot, '请选择有效的场景组主镜', 'shot_id')
+    if (layoutPlanJobId) {
+      check(layoutPlanJob?.state === 'succeeded' && layoutPlanJob.plan.task === 'layout_plan' &&
+        layoutPlanJob.plan.input?.layout_context?.scene_group_id === sceneGroupForShot(shot) &&
+        layoutPlanJob.plan.input?.layout_context?.primary_view?.asset_ref === primaryRef,
+        '空间方案不是基于当前主视角生成，请先重新校准', 'layout_plan_job_id')
+    }
+    const proposal=body.layout
+    const layout=proposal?.room && Array.isArray(proposal.shots) ? {
+      confirmed:true,
+      note:proposal.room.note,
+      objects:proposal.objects.map((object:any)=>({
+        object_id:object.object_id,name:object.name,kind:object.kind,x:object.x,y:object.y,w:object.w,h:object.h,
+      })),
+      clearance_zones:proposal.clearance_zones.map((zone:any)=>({
+        zone_id:zone.zone_id,name:zone.name,kind:zone.kind,x:zone.x,y:zone.y,w:zone.w,h:zone.h,
+        attached_object_id:zone.attached_object_id,requirement:zone.requirement,
+      })),
+      people:[],
+      camera:proposal.shots[0]?.camera ?? {x:5,y:1,facing:'N'},
+      cameras:proposal.shots.map((entry:any)=>({...entry.camera,label:entry.shot_id})),
+    } : proposal
+    check(layout && layout.confirmed === true && clean(layout.note) && Array.isArray(layout.objects) && layout.objects.length >= 1 && layout.objects.length <= 20 &&
+      Array.isArray(layout.clearance_zones) && layout.clearance_zones.length >= 1 && layout.clearance_zones.length <= 20 &&
+      Array.isArray(layout.people) && layout.people.length <= 10, '请确认布局、填写推断说明、至少一个固定物和至少一个净空区', 'layout')
     const num=(v:any,max:number)=>typeof v === 'number' && Number.isFinite(v) && v>=0 && v<=max
     for (const a of layout.objects) check(clean(a.name) && a.name.length<=30 && num(a.x,10) && num(a.y,8) && num(a.w,10) && a.w>0 && num(a.h,8) && a.h>0 && a.x-a.w/2>=0 && a.x+a.w/2<=10 && a.y-a.h/2>=0 && a.y+a.h/2<=8, '固定物超出场景范围', 'layout')
+    const clearanceProblems=layoutClearanceProblems(layout)
+    check(!clearanceProblems.length,clearanceProblems[0] ?? '空间净空区无效','layout')
     for (const a of layout.people) check(clean(a.name) && a.name.length<=30 && [a.start_x,a.end_x].every((v:any)=>num(v,10)) && [a.start_y,a.end_y].every((v:any)=>num(v,8)) && ['N','E','S','W'].includes(a.facing) && ((a.via_x==null && a.via_y==null) || (num(a.via_x,10) && num(a.via_y,8))), '人物起点、终点、途经点或朝向无效', 'layout')
     const intersects=(a:number[],b:number[],r:any)=>{
       const lo=[r.x-r.w/2,r.y-r.h/2], hi=[r.x+r.w/2,r.y+r.h/2]; let t0=0,t1=1
@@ -126,13 +278,16 @@ function context(p: Project, body: any) {
     for(const person of layout.people){const points=[[person.start_x,person.start_y],...(person.via_x!=null?[[person.via_x,person.via_y]]:[]),[person.end_x,person.end_y]]
       for(let i=1;i<points.length;i++) check(!layout.objects.some((o:any)=>intersects(points[i-1],points[i],o)), person.name+' 的路线穿过固定物，请添加途经点绕行', 'layout')}
     check(layout.camera && num(layout.camera.x,10) && num(layout.camera.y,8) && ['N','E','S','W'].includes(layout.camera.facing), '机位或朝向无效', 'layout')
+    if(layout.cameras) for(const camera of layout.cameras) check(num(camera.x,10) && num(camera.y,8) && ['N','E','S','W'].includes(camera.facing), '场景视角机位或朝向无效', 'layout')
     bind('check2',script.ref); bind('board',board.ref)
-    return {...args,shot_id:shot.shot_id,layout:clone(layout),source_location:location}
+    return {...args,shot_id:shot.shot_id,layout:clone(layout),source_location:primaryRef,scene_group_id:sceneGroupForShot(shot),
+      layout_plan_job_id:layoutPlanJobId,calibration_mode:layoutPlanJobId ? 'plan' : clean(body.calibration_mode) || 'manual'}
   }
   if (['creative', 'writer'].includes(task)) {
     const cards = current(p, 'characters')
     check(cards?.upstream === brief.ref, '请补齐两张角色草稿', 'characters')
     bind('characters', cards.ref)
+    if (task === 'creative' && body.guard_concept) args.context.concept = current(p, 'concept')?.ref ?? null
     const sources = [source('brief', brief.ref)]
     if (task === 'creative') set({ brief: common, characters: cards.data, canon_facts: common.must_keep, candidate_count: 2 }, sources)
     else {
@@ -157,15 +312,46 @@ function context(p: Project, body: any) {
       const shot = board?.data.shots.find((s: any) => s.shot_id === body.shot_id)
       check(shot && board.data.production, '请选择启用逐镜制作的分镜', 'shot_id')
       check(task !== 'prop_reference' || task_request, '请描述要生成的道具', 'task_request')
-      const location = board.data.production[shot.shot_id]?.location
-      check(!['location_view','blocking_plan'].includes(task) || (p.assets[location]?.kind === 'image' && task_request), '生成新视角或调度图前请绑定场景图并填写要求', 'task_request')
+      const location = clean(body.main_ref) || board.data.production[shot.shot_id]?.location
+      const layoutRef = clean(body.layout_ref) || board.data.production[shot.shot_id]?.layout
+      check(!['location_view','blocking_plan'].includes(task) || (p.assets[location]?.kind === 'image' && task_request), '生成新视角或调度图前请选择主视角并填写要求', 'task_request')
+      if (layoutRef && ['location_view','blocking_plan'].includes(task)) {
+        check(layoutIsCalibrated(p, p.assets[layoutRef], location), '技术俯视坐标图未按当前主视角校准，请重新生成技术图或移除该参考', 'layout_ref')
+      }
       sources.push(source('storyboard', board.ref))
+      if (location && task !== 'prop_reference') sources.push(source('media', location))
+      if (layoutRef && ['location_view','blocking_plan'].includes(task)) sources.push(source('media', layoutRef))
+      const sceneShots = ['location_reference','location_view'].includes(task)
+        ? board.data.shots.filter((candidate: any) => sceneGroupForShot(candidate) === sceneGroupForShot(shot))
+        : []
+      const viewPlan = sceneViewPlan(sceneShots)
+      const sceneContext = ['location_reference','location_view'].includes(task) ? {
+        scene_group_id: sceneGroupForShot(shot),
+        scene_name: sceneGroupKey(shot.scene) || sceneGroupForShot(shot),
+        reuse_count: sceneShots.length,
+        usage: viewPlan.usage,
+        shot_ids: sceneShots.map((candidate: any) => candidate.shot_id),
+        master_views: viewPlan.master_views,
+      } : null
+      const viewRole = task === 'location_reference' ? 'primary' : task === 'location_view' ? (clean(body.view_role) || 'reverse') : null
+      check(!viewRole || ['overhead','primary','entrance','reverse','left','right'].includes(viewRole), '场景视角类型无效', 'view_role')
+      const propId = task === 'prop_reference' ? clean(body.prop_id) : ''
+      check(!propId || /^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(propId), '道具标识无效', 'prop_id')
+      const propShotIds = task === 'prop_reference' && Array.isArray(body.prop_shot_ids) ? [...new Set(body.prop_shot_ids.map((value: any) => clean(value)).filter(Boolean))] : []
+      check(!propShotIds.length || propShotIds.every((shotId: string) => board.data.shots.some((candidate: any) => candidate.shot_id === shotId)), '道具引用了组外镜头', 'prop_shot_ids')
       set({ mode: task === 'location_reference' ? 'location' : task === 'prop_reference' ? 'prop' : 'location_view', characters: [], character_references: [], shot,
+        ...(sceneContext ? { scene_context:sceneContext } : {}),
+        ...(viewRole ? { scene_view_role:viewRole } : {}),
+        ...(propId ? { prop_id:propId, prop_shot_ids:propShotIds.length ? propShotIds : [shot.shot_id] } : {}),
         visual_style: '真人写实，场景光线与色温遵循剧本和已绑定参考', aspect_ratio: common.aspect_ratio }, sources)
       args.shot_id = shot.shot_id
       args.shot_index = shot.order
-      const layoutRef=board.data.production[shot.shot_id]?.layout
-      args.production = { references: ['location_view','blocking_plan'].includes(task) ? { location } : {},
+      const topRef = clean(body.top_ref)
+      check(!topRef || p.assets[topRef]?.kind === 'image', '俯视场景参考无效', 'top_ref')
+      if (topRef) sources.push(source('media', topRef))
+      const storedTop=board.data.production?.[shot.shot_id]?.top
+      const resolvedTop=topRef || storedTop
+      args.production = { references: task === 'location_view' ? { location, ...(layoutRef ? { layout:layoutRef } : {}), ...(resolvedTop ? { top:resolvedTop } : {}) } : task === 'blocking_plan' ? { location, ...(layoutRef ? { layout:layoutRef } : {}), ...(resolvedTop ? { top:resolvedTop } : {}) } : {},
         ...(task === 'location_view' && layoutRef ? {layout:{ref:layoutRef,geometry:p.assets[layoutRef]?.layout_spec}} : {}) }
       bind('board', board.ref)
     }
@@ -304,7 +490,6 @@ function context(p: Project, body: any) {
         } else {
           conflict(language.status === 'draft', '请先重新打开语言稿，再生成同步预览')
           args.delivery_manifest = buildDeliveryManifest(p, language, clean(body.music_ref) || null)
-          check(args.delivery_manifest.music, '请先选择随交付一起确认的背景音乐', 'music_ref')
         }
         const snapshot = args.delivery_manifest
         set({ mode: task === 'assemble' ? 'assemble_delivery' : 'prepare_language', target_language: lang, cut_ref: snapshot.cut_ref,
@@ -351,16 +536,17 @@ export function queue(p: Project, actor: string, body: any) {
     validateAgent(plan.agent, plan.input, body.prepared_plan, p)
     check(body.prepared_plan.status === 'ok', '修改后的提示词计划不可执行', 'prepared_plan')
   }
-  const skill = productionSkill(plan.agent ?? plan.task)
+  const skill = productionSkill(plan.agent ?? plan.task, plan.task)
   const prompt = agentSystemPrompt(plan, skill)
   const external = real && !['rough', 'music', 'crop', 'layout_render', 'preview', 'assemble'].includes(plan.task) && !(plan.task === 'translate' && plan.language === 'zh-CN')
   if (external) validateConfig(config!)
   if (external && plan.task === 'dubbing') voiceFor(config!, plan.language)
   const mediaKind = mediaKindFor(plan.task)
-  const model = external ? mediaKind ? config![mediaKind] : plan.task === 'dubbing' ? speechModelFor(config!, plan.language) : config!.text
+  const visionTask = plan.task === 'layout_plan' && Boolean(plan.input?.layout_context?.primary_view?.asset_ref)
+  const model = external ? mediaKind ? config![mediaKind] : plan.task === 'dubbing' ? speechModelFor(config!, plan.language) : visionTask ? config!.vision : config!.text
     : real ? 'local/' + plan.task : 'mock/' + (plan.agent ?? plan.task)
   const preparedFingerprint = body.prepared_plan ? hash(canonical(body.prepared_plan)) : null
-  const identityParts = { task: body.task, context: plan.context, input: plan.input, lang: plan.language, shot: plan.shot_id, character: plan.character_id, line: plan.line?.line_id, music: plan.music, model, config: external ? safeConfig : null, prompt_only:plan.prompt_only, prepared_plan:preparedFingerprint, ...(plan.delivery_manifest ? { delivery_manifest:plan.delivery_manifest } : {}), ...(plan.crop ? { crop: plan.crop } : {}), ...(plan.layout ? {layout:plan.layout,source_location:plan.source_location} : {}), ...(skill ? { skill: skill.fingerprint } : {}) }
+  const identityParts = { task: body.task, context: plan.context, input: plan.input, lang: plan.language, shot: plan.shot_id, character: plan.character_id, line: plan.line?.line_id, music: plan.music, model, config: external ? safeConfig : null, prompt_only:plan.prompt_only, prepared_plan:preparedFingerprint, ...(!real && ['producer','creative','writer','storyboard'].includes(plan.task) ? { mock_revision:2 } : {}), ...(plan.delivery_manifest ? { delivery_manifest:plan.delivery_manifest } : {}), ...(plan.crop ? { crop: plan.crop } : {}), ...(plan.layout ? {layout:plan.layout,source_location:plan.source_location,layout_plan_job_id:plan.layout_plan_job_id,calibration_mode:plan.calibration_mode} : {}), ...(skill ? { skill: skill.fingerprint } : {}) }
   const identity = canonical({ ...identityParts, ...(plan.video_mode ? { video_mode:plan.video_mode, video_references:plan.video_references ?? [] } : {}) })
   const legacyIdentity = plan.video_mode === 'first_frame' ? canonical(identityParts) : null
   const existing = Object.values(p.jobs).findLast(job => job.identity === identity || (legacyIdentity && !job.plan.video_mode && job.identity === legacyIdentity))
@@ -373,8 +559,9 @@ export function queue(p: Project, actor: string, body: any) {
       job.retry_of === body.retry_of && job.identity === identity && (job.scenario ?? null) === scenario)
     if (retry) return retry
     const previous = p.jobs[body.retry_of]
-    const interruptedText = previous?.state === 'awaiting_query' && previous.plan.agent === previous.plan.task
-      && !previous.provider_receipts?.compiled_request
+    const interruptedText = previous?.state === 'awaiting_query' &&
+      (previous.plan.prompt_only || previous.plan.agent === previous.plan.task || ['layout_plan', 'prop_plan'].includes(previous.plan.task)) &&
+      (!mediaKindFor(previous.plan.task) || previous.plan.prompt_only) && !previous.provider_receipts?.compiled_request
     check(previous?.plan.task === body.task && previous.plan.shot_id === plan.shot_id && previous.plan.language === plan.language &&
       previous.plan.line?.line_id === plan.line?.line_id && previous.plan.character_id === plan.character_id &&
       (['succeeded', 'failed', 'superseded'].includes(previous.state) || interruptedText), '请选择同一操作的已结束任务或结果未知的文字任务', 'retry_of')
@@ -387,7 +574,8 @@ export function queue(p: Project, actor: string, body: any) {
   const job = {
     id: id(), actor, plan, identity, sequence, retry_of: body.retry_of ?? null, scenario,
     state: 'queued', created_at: now(), updated_at: now(), usage: null, result: null, error: null, provider_job_id: null,
-    model, config: external ? { adapter: 'dashscope', ...safeConfig } : { adapter: real ? 'local' : 'mock' },
+    model, vision_input: Boolean(visionTask && external), vision_calibrated: false,
+    config: external ? { adapter: 'dashscope', ...safeConfig } : { adapter: real ? 'local' : 'mock' },
     provider_receipts: {}, prompt_fingerprint: plan.agent ? contracts[plan.agent].fingerprint : null, agent_prompt: prompt,
     ...(skill ? { skill } : {}),
     ...(savedAgentPlan ? { saved_agent_plan: savedAgentPlan } : {}),
@@ -404,7 +592,7 @@ export function previewJob(p: Project, actor: string, body: any) {
   role(p, actor, body.task === 'producer' && actor === p.members.operations ? 'operations' : 'director')
   check(!realEnabled() || !body.scenario, '故障注入仅用于本地模拟', 'scenario')
   const plan = context(p, body)
-  const skill = productionSkill(plan.agent ?? plan.task)
+  const skill = productionSkill(plan.agent ?? plan.task, plan.task)
   const agentPrompt = agentSystemPrompt(plan, skill)
   const pricing = providerConfigStatus(p.id).pricing
   const estimate = (() => {
@@ -444,11 +632,21 @@ export function previewJob(p: Project, actor: string, body: any) {
 function mockAgent(p: Project, job: any) {
   const { task, agent, input } = job.plan
   const example = contracts[agent].examples[0].output
-  if (agent === 'producer') return ok({ normalized_brief: settings((current(p, 'brief_draft') ?? current(p, 'brief'))?.data ?? p.brief),
-    facts: [], missing_fields: [], proposed_characters: fixture.script.characters })
-  if (agent === 'creative') return ok({ concepts: example.result.concepts.map((c: any) => ({
-    ...c, character_goals: input.characters.map((person: any) => ({ character_id: person.character_id, goal: person.goal })),
-  })) })
+  const briefText = input.raw_brief ?? input.source_script ?? input.brief?.premise ?? ''
+  const isExample = briefText.includes('末班车之后') || (briefText.includes('阿哲') && briefText.includes('小林'))
+  if (['producer', 'creative', 'writer'].includes(agent) && !isExample) return {
+    status:'needs_input', result:null,
+    issues:[{ code:'unsupported_capability', message:'当前模拟模式无法根据新 Brief 生成人物或创意，请接入真实文字模型。', field:'model', shot_id:null }],
+  }
+  if (agent === 'producer') {
+    return ok({ normalized_brief: settings(p.artifacts[input.sources[0]?.ref]?.data ?? p.brief),
+      facts: [], missing_fields: [], proposed_characters: fixture.script.characters })
+  }
+  if (agent === 'creative') {
+    return ok({ concepts: example.result.concepts.map((c: any) => ({
+      ...c, character_goals: input.characters.map((person: any) => ({ character_id: person.character_id, goal: person.goal })),
+    })) })
+  }
   if (agent === 'writer') {
     const script = clone(fixture.script)
     const pairs = new Map(script.characters.map((c: any, i: number) => [c.character_id, input.characters[i].character_id]))
@@ -467,6 +665,42 @@ function mockAgent(p: Project, job: any) {
     if (job.scenario === 'missing_duration') delete shots[0].duration_ms
     return ok({ total_duration_ms: job.scenario === 'missing_duration' ? 36000 : sum(shots), shots })
   }
+  if (agent === 'art' && input.mode === 'layout') return ok({
+    mode:'layout',
+    layout:{
+      room:{ width:10, height:8, note:'模拟空间方案，仅用于流程检查' },
+      objects:[
+        { object_id:'counter_main', name:'柜台', kind:'counter', x:5.2, y:3.5, w:4.8, h:1 },
+        { object_id:'box_area', name:'纸箱区', kind:'box', x:2, y:2.2, w:1.4, h:1.2 },
+        { object_id:'main_door', name:'主入口', kind:'door', x:5, y:7.7, w:1.5, h:.3 },
+      ],
+      clearance_zones:[
+        { zone_id:'counter_service', name:'柜台内侧站立区', kind:'service_area', x:5.2, y:4.8, w:4, h:1, attached_object_id:'counter_main', requirement:'柜台后侧必须保留连续可站人的操作地面' },
+        { zone_id:'entry_walkway', name:'入口至柜台通行区', kind:'walkway', x:5, y:6.5, w:1.4, h:2.2, attached_object_id:null, requirement:'入口到柜台前方必须保持连续通道' },
+      ],
+      shots:input.layout_context.shots.map((shot:any,index:number)=>({
+        shot_id:shot.shot_id,
+        camera:{ x:5, y:1+(index%3)*.4, facing:index%2?'S':'N' },
+        characters:shot.character_ids.map((characterId:string, personIndex:number)=>({
+          character_id:characterId, start_x:personIndex?6.5:7, start_y:personIndex?4.8:6.4,
+          via_x:null, via_y:null, end_x:personIndex?5.2:5.8, end_y:personIndex?4.8:5.3, facing:'W',
+        })),
+      })),
+    },
+  })
+  if (agent === 'art' && input.mode === 'prop_plan') return ok({
+    mode:'prop_plan',
+    props:[
+      {
+        prop_id:'prop_story_item',
+        name:'剧情道具',
+        description:'根据剧本动作识别的模拟剧情道具',
+        category:'story_prop',
+        needs_generation:true,
+        shot_ids:input.prop_context.shots.map((shot:any)=>shot.shot_id),
+      },
+    ],
+  })
   if (agent === 'art') {
     const template = task === 'reference' ? contracts.art.examples[1].output : example
     return ok({ ...template.result, mode: input.mode, reference_map: input.character_references })
@@ -475,7 +709,7 @@ function mockAgent(p: Project, job: any) {
     ...example.result, shot_id: input.approved_shot.shot_id, first_frame_ref: job.scenario === 'foreign_frame' ? 'foreign_frame@v1' : input.keyframe_ref,
     duration_ms: input.approved_shot.duration_ms, aspect_ratio: input.aspect_ratio,
   })
-  if (agent === 'director') return ok({ ...example.result, stage: input.next_checkpoint,
+  if (agent === 'director') return ok({ ...example.result, ...(input.task_request === initialDispatchRequest ? { dispatch:['producer','creative'] } : {}), stage: input.next_checkpoint,
     next_actor: input.next_checkpoint === 6 ? (input.delivery_reviewer ?? 'operations') : [1, 2].includes(input.next_checkpoint) ? 'operations' : 'director',
     target_language: job.scenario === 'wrong_language' ? 'en' : input.target_language,
     required_refs: input.artifact_refs, deliverable: input.artifact_refs[0], human_decision: '由工作台指定的账号人工确认。',
@@ -495,8 +729,38 @@ function agentSystemPrompt(plan: any, skill: any) {
   const fixedManifest = plan.agent === 'post'
     ? '\n服务端已从确认版本计算出固定合成清单。请检查输入；如 status 为 ok，result 必须逐字段原样使用以下内容，勿改时长、顺序或引用：\n' + JSON.stringify(manifest(plan.input))
     : ''
-  return contract.prompt + composeSkillPrompt(skill) + shotInstructions + modeInstructions + fixedManifest +
-    '\n输出单个 JSON 对象，遵循以下 JSON Schema：\n' + JSON.stringify(contract.outputSchema)
+  const visionInstruction = plan.task === 'layout_plan' && plan.input?.layout_context?.primary_view?.asset_ref
+    ? '\n本次 layout 输入同时附带已选主视角图片。必须先实际读取图片，以图中可见的门、柜台、纸箱、通道和左右关系为事实源，再结合 primary_view.prompt 补足画外空间；图片与提示词冲突时以图片像素为准，并在 issues 中说明推断。不得把图片 ID 或生成提示词当作已经看过图片。'
+    : ''
+  let outputSchema: any = contract.outputSchema
+  if (plan.task === 'layout_plan') {
+    const source: any = contract.outputSchema
+    const layoutResult = source.properties.result.anyOf[0]
+    outputSchema = {
+      $schema: source.$schema,
+      title: '视觉空间布局输出',
+      type: 'object',
+      properties: {
+        status: { enum: ['ok', 'needs_input', 'unsupported'] },
+        result: {
+          anyOf: [{
+            type: 'object',
+            properties: {
+              mode: { const: 'layout' },
+              layout: layoutResult.properties.layout,
+            },
+            required: ['mode', 'layout'],
+            additionalProperties: false,
+          }, { type: 'null' }],
+        },
+        issues: source.properties.issues,
+      },
+      required: ['status', 'result', 'issues'],
+      additionalProperties: false,
+    }
+  }
+  return contract.prompt + composeSkillPrompt(skill) + shotInstructions + modeInstructions + visionInstruction + fixedManifest +
+    '\n输出单个 JSON 对象，遵循以下 JSON Schema：\n' + JSON.stringify(outputSchema)
 }
 function translated(plan: any) {
   const variants = fixture.language_variants[plan.language].lines
@@ -540,10 +804,15 @@ async function performReal(p: Project, job: any, audit: (stage: string, receipt:
   let dialogueProtection: any[] = []
   if (agent && !query) {
     const prepared = job.saved_agent_plan?.response ?? preparedPlan?.(agent, input)
-    response = prepared ?? await adapter.json(job.agent_prompt ?? agentSystemPrompt(job.plan, job.skill)!, input, 'agent')
+    const primaryAsset = task === 'layout_plan'
+      ? p.assets[input.layout_context?.primary_view?.asset_ref]
+      : null
+    response = prepared ?? await adapter.json(job.agent_prompt ?? agentSystemPrompt(job.plan, job.skill)!, input, 'agent',
+      primaryAsset?.kind === 'image' ? [primaryAsset] : [])
     const protectedResponse = agent === 'storyboard' ? protectStoryboardDialogue(response, input) : { response, changes: [] }
     dialogueProtection = protectedResponse.changes
     if (agent === 'storyboard') audit('agent_raw', { plan: response, dialogue_protection: protectedResponse.changes })
+    else if (task === 'layout_plan') audit('agent_raw', { plan: response })
     response = protectedResponse.response
     validateAgent(agent, input, response, p)
     check(response.status === 'ok', response.issues?.map((issue: any) => issue.message).join('；') || '模型缺少输入或能力', 'agent')
@@ -620,13 +889,56 @@ async function performDelivery(p: Project, job: any) {
   return { response, data, asset, usage: null }
 }
 function isCurrent(p: Project, job: any) {
-  const { context, language } = job.plan
+  const { context, language, task } = job.plan
   const compare: Record<string, string> = {
-    brief: current(p, 'brief')?.ref, characters: current(p, 'characters')?.ref, script: current(p, 'script')?.ref, board: current(p, 'storyboard')?.ref,
+    brief: current(p, 'brief')?.ref, characters: current(p, 'characters')?.ref, concept: current(p, 'concept')?.ref ?? null, script: current(p, 'script')?.ref, board: current(p, 'storyboard')?.ref,
     check1: active(p, 1)?.ref, check2: active(p, 2)?.ref, check3: active(p, 3)?.ref, check4: active(p, 4)?.ref,
     cut_draft: current(p, 'cut')?.ref, language: current(p, 'language', language)?.ref, check5: active(p, 5, language)?.ref,
   }
-  return Object.entries(context).every(([key, value]) => compare[key] === value)
+  return Object.entries(context).every(([key, value]) => {
+    if (key === 'board' && ['prop_reference','location_reference'].includes(task)) {
+      const currentShot = current(p, 'storyboard')?.data.shots.find((shot: any) => shot.shot_id === job.plan.shot_id)
+      return canonical(currentShot) === canonical(job.plan.input?.shot)
+    }
+    if (key === 'board' && ['keyframe','repaint'].includes(task)) {
+      const board = current(p, 'storyboard')
+      const currentShot = board?.data.shots.find((shot: any) => shot.shot_id === job.plan.shot_id)
+      if (!board || !currentShot || canonical(currentShot) !== canonical(job.plan.input?.shot)) return false
+      const currentProduction = shotAssets(p, board, currentShot)
+      const relevant = (production: any) => ({
+        references: production?.references ?? {},
+        props: production?.props ?? [],
+        wardrobe: production?.wardrobe ?? [],
+      })
+      if (canonical(relevant(currentProduction)) !== canonical(relevant(job.plan.production))) return false
+      if (task === 'repaint' && (board.data.keyframes?.[job.plan.shot_id] ?? null) !== (job.plan.production?.edit_base ?? null)) return false
+      const currentCharacterRefs = currentShot.character_ids.flatMap((character_id: string) => {
+        const asset_ref = board.data.references?.[character_id]
+        return asset_ref ? [{ character_id, asset_ref }] : []
+      })
+      return canonical(currentCharacterRefs) === canonical(job.plan.input?.character_references)
+    }
+    if (key === 'board' && task === 'video' && !language) {
+      const approved = active(p, 3)
+      const board = approved ? p.artifacts[approved.artifact_ref] : null
+      const currentShot = board?.data.shots.find((shot: any) => shot.shot_id === job.plan.shot_id)
+      if (!board || !currentShot || canonical(currentShot) !== canonical(job.plan.input?.approved_shot)) return false
+      if ((board.data.keyframes?.[job.plan.shot_id] ?? '') !== (job.plan.input?.keyframe_ref ?? '')) return false
+      const currentProduction = shotAssets(p, board, currentShot)
+      const relevant = (production: any) => ({
+        references: production?.references ?? {},
+        props: production?.props ?? [],
+        wardrobe: production?.wardrobe ?? [],
+      })
+      if (canonical(relevant(currentProduction)) !== canonical(relevant(job.plan.production))) return false
+      const currentCharacterRefs = currentShot.character_ids.flatMap((character_id: string) => {
+        const asset_ref = board.data.references?.[character_id]
+        return asset_ref ? [{ character_id, asset_ref }] : []
+      })
+      return canonical(currentCharacterRefs) === canonical(job.plan.input?.character_references)
+    }
+    return compare[key] === value
+  })
 }
 function accept(p: Project, job: any, result: any) {
   const { task, language, context, shot_id, line } = job.plan
@@ -650,6 +962,10 @@ function accept(p: Project, job: any, result: any) {
     media = addAsset(p, job.actor, { ...asset, job_id: job.id, shot_id, language: language ?? (task === 'video' ? 'zh-CN' : null),
       localized: isLocalized, board_ref: context.board ?? null,
       ...(task === 'video' ? { spoken_dialogue: clone(spoken) } : {}),
+      ...(['location_reference','location_view'].includes(task) ? { scene_group_id:job.plan.input?.scene_context?.scene_group_id, scene_view_role:job.plan.input?.scene_view_role } : {}),
+      ...(task === 'prop_reference' && job.plan.input?.prop_id ? { prop_id:job.plan.input.prop_id } : {}),
+      ...(task === 'layout_render' ? { scene_group_id:job.plan.scene_group_id,
+        layout_plan_job_id:job.plan.layout_plan_job_id ?? null, calibration_mode:job.plan.calibration_mode ?? null } : {}),
       ...(['location_reference', 'prop_reference', 'location_view', 'blocking_plan', 'layout_render'].includes(task) ? { purpose:'reference', reference_kind:task === 'prop_reference' ? 'prop' : ['blocking_plan','layout_render'].includes(task) ? 'layout' : 'location', ...(task === 'layout_render' ? {source_location:job.plan.source_location} : {}) } : {}) }, prefix)
   }
   const currentSelection = job.plan.language
@@ -683,14 +999,65 @@ function accept(p: Project, job: any, result: any) {
       ...data, file_ref: media.ref, delivery_manifest: clone(job.plan.delivery_manifest),
     }, context.check5, language)
   }
+  if (latest && task === 'keyframe' && media) {
+    const board = current(p, 'storyboard')
+    if (board && board.data.keyframes?.[shot_id] !== media.ref) {
+      apply(p, job.actor, 'artifact', {
+        type:'storyboard',
+        data:{ ...clone(board.data), keyframes:{ ...board.data.keyframes, [shot_id]:media.ref } },
+      })
+    }
+  }
+  if (task === 'layout_plan' && job.vision_input && result.response?.status === 'ok' && data?.layout &&
+      !layoutClearanceProblems(data.layout).length) {
+    job.vision_calibrated = true
+  }
   job.state = latest ? 'succeeded' : 'superseded'
-  job.result = { artifact_ref: artifact?.ref ?? null, asset_ref: media?.ref ?? null, response: result.response, data: ['translate', 'producer'].includes(task) ? data : undefined }
+  job.result = { artifact_ref: artifact?.ref ?? null, asset_ref: media?.ref ?? null, response: result.response,
+    data: ['translate', 'producer', 'layout_plan', 'prop_plan'].includes(task) ? data : undefined }
   if (Object.hasOwn(result, 'usage')) job.usage = result.usage
   job.error = null
   job.updated_at = now()
 }
 export function worker(store: Store, preparedPlan?: PreparedAgentPlan, transport?: typeof fetch) {
   const running = new Map<string, Promise<void>>()
+  const dispatching = new Map<string, Promise<void>>()
+  function preparePromptJobs(projectId: string, stage: 'script' | 'storyboard') {
+    const state = store.get(projectId)
+    const check = active(state, 2)
+    if (!check) return
+    const script = state.artifacts[check.artifact_ref]
+    const board = current(state, 'storyboard')
+    const requests: any[] = []
+    if (stage === 'script') {
+      requests.push(...script.data.characters.map((person: any) => ({task:'reference', character_id:person.character_id, prompt_only:true})))
+    } else {
+      const preparedScenes = new Set<string>()
+      for (const shot of board?.data.shots ?? []) {
+        requests.push({task:'keyframe', shot_id:shot.shot_id, prompt_only:true})
+        if (board?.data.production) {
+          const group = sceneGroupForShot(shot)
+          if (!preparedScenes.has(group)) {
+            preparedScenes.add(group)
+            const groupShots = board.data.shots.filter((candidate: any) => sceneGroupForShot(candidate) === group)
+            requests.push({
+              task:'location_reference',
+              shot_id:shot.shot_id,
+              prompt_only:true,
+              ...(groupShots.length > 1 ? { task_request:scenePrimaryRequest(sceneGroupKey(shot.scene) || group, groupShots.length) } : {}),
+            })
+          }
+        }
+      }
+    }
+    for (const request of requests) {
+      try {
+        const id = store.update(projectId, p => queue(p, p.members.director, request)).result.id
+        const job = store.get(projectId).jobs[id]
+        if (job?.state === 'queued') start(projectId, id)
+      } catch (error) { console.error('自动准备提示词失败', request.task, error) }
+    }
+  }
   function start(projectId: string, jobId: string, query = false) {
     if (running.has(jobId)) return running.get(jobId)
     const snapshot = store.get(projectId)
@@ -727,6 +1094,8 @@ export function worker(store: Store, preparedPlan?: PreparedAgentPlan, transport
           : job.config.adapter === 'local' && job.plan.task === 'translate' ? { response: null, data: translated(job.plan), asset: null, usage: null }
           : await perform(snapshot, job)
         store.update(projectId, p => accept(p, p.jobs[jobId], result))
+        if (job.plan.task === 'storyboard' && store.get(projectId).jobs[jobId]?.state === 'succeeded')
+          preparePromptJobs(projectId, 'storyboard')
       } catch (error: any) {
         const unknown = error instanceof UnknownProviderResult
         const message = error.status || unknown ? error.message : '任务处理失败：' + String(error.stderr || error.message).slice(0, 600)
@@ -739,18 +1108,120 @@ export function worker(store: Store, preparedPlan?: PreparedAgentPlan, transport
     running.set(jobId, work)
     return work
   }
+  function startBriefDispatch(projectId: string) {
+    if (dispatching.has(projectId)) return dispatching.get(projectId)
+    const startingBrief = store.get(projectId).brief_dispatch?.brief_ref
+    const work = (async () => {
+      while (true) {
+        const state = store.get(projectId)
+        const dispatch = state.brief_dispatch
+        if (!dispatch || dispatch.status !== 'running') return
+        if (current(state, 'brief')?.ref !== dispatch.brief_ref) return
+        try {
+          if (dispatch.step === 'characters') {
+            store.update(projectId, p => {
+              const flow = p.brief_dispatch
+              if (!flow || flow.status !== 'running' || flow.brief_ref !== current(p, 'brief')?.ref) return
+              const existing = current(p, 'characters')
+              if (Object.hasOwn(flow, 'replace_characters_ref')) conflict((existing?.ref ?? null) === flow.replace_characters_ref, '角色草稿已变化，请检查后再重新生成')
+              if (Object.hasOwn(flow, 'replace_characters_ref') || !existing || existing.upstream !== flow.brief_ref) {
+                const people = p.jobs[flow.jobs.producer]?.result?.data?.proposed_characters
+                apply(p, p.members.director, 'characters', { data:people })
+              }
+              flow.step = 'creative'
+            })
+            continue
+          }
+          const task = dispatch.step
+          if (!['director', 'producer', 'creative'].includes(task)) return
+          const jobId = store.update(projectId, p => {
+            const flow = p.brief_dispatch
+            if (!flow || flow.status !== 'running' || flow.brief_ref !== current(p, 'brief')?.ref || flow.step !== task) return null
+            if (task === 'creative' && Object.hasOwn(flow, 'expected_concept_ref')) conflict((current(p, 'concept')?.ref ?? null) === flow.expected_concept_ref, '创意草稿已变化，请检查后再重新生成')
+            if (flow.jobs[task]) return flow.jobs[task]
+            const body = task === 'director' ? { task, ref:flow.brief_ref, task_request:initialDispatchRequest }
+              : task === 'producer' ? { task, use_submitted_brief:true } : { task, guard_concept:true }
+            const retryOf = flow.retry_jobs?.[task]
+            const job = queue(p, p.members.director, { ...body, ...(retryOf ? { retry_of:retryOf } : {}) })
+            flow.jobs[task] = job.id
+            if (flow.retry_jobs) delete flow.retry_jobs[task]
+            return job.id
+          }).result
+          if (!jobId) return
+          const before = store.get(projectId).jobs[jobId]
+          if (before?.state === 'queued' || before?.state === 'running') await start(projectId, jobId)
+          const job = store.get(projectId).jobs[jobId]
+          if (job?.state === 'running') return
+          if (job?.state !== 'succeeded') {
+            store.update(projectId, p => {
+              const flow = p.brief_dispatch
+              if (!flow || flow.brief_ref !== dispatch.brief_ref || flow.jobs[task] !== jobId) return
+              flow.status = job?.state === 'awaiting_query' ? 'awaiting_query' : 'failed'
+              flow.error = job?.error?.message ?? '任务未能完成，请查看任务记录。'
+            })
+            return
+          }
+          store.update(projectId, p => {
+            const flow = p.brief_dispatch
+            if (!flow || flow.status !== 'running' || flow.brief_ref !== current(p, 'brief')?.ref || flow.jobs[task] !== jobId) return
+            if (task === 'director') {
+              const assignments = p.jobs[jobId].result?.response?.result?.dispatch
+              check(canonical(assignments) === canonical(['producer','creative']), '导演 Agent 未返回可执行的派工计划', 'dispatch')
+              flow.step = 'producer'
+            } else if (task === 'producer') flow.step = 'characters'
+            else { flow.step = 'review'; flow.status = 'completed' }
+          })
+        } catch (error: any) {
+          store.update(projectId, p => {
+            const flow = p.brief_dispatch
+            if (!flow || flow.brief_ref !== dispatch.brief_ref || flow.status !== 'running') return
+            flow.status = 'failed'
+            flow.error = error.status ? error.message : '自动派工未完成，请查看任务记录。'
+          })
+          return
+        }
+      }
+    })().finally(() => {
+      dispatching.delete(projectId)
+      const next = store.get(projectId).brief_dispatch
+      if (next?.status === 'running' && next.brief_ref !== startingBrief) startBriefDispatch(projectId)
+    })
+    dispatching.set(projectId, work)
+    return work
+  }
   function recover() {
     for (const project of store.all()) {
       if (Object.values(project.jobs).some(job => job.state === 'running')) store.update(project.id, p => {
         for (const job of Object.values(p.jobs)) if (job.state === 'running')
           job.state = job.plan.delivery_manifest ? 'queued' : 'awaiting_query'
       })
+      const recovered = store.get(project.id)
+      const board = current(recovered, 'storyboard')
+      if (board) {
+        const generated = new Map<string, any>()
+        for (const job of Object.values(recovered.jobs)) {
+          if (!['succeeded','superseded'].includes(job.state) || job.plan.prompt_only || job.plan.task !== 'keyframe' ||
+              !job.result?.asset_ref || !recovered.assets[job.result.asset_ref]) continue
+          if (Date.parse(job.updated_at) < Date.now() - 24 * 60 * 60 * 1000) continue
+          const existing = generated.get(job.plan.shot_id)
+          if (!existing || Date.parse(job.updated_at) > Date.parse(existing.updated_at)) generated.set(job.plan.shot_id, job)
+        }
+        const missing = [...generated.entries()].filter(([shotId]) => !board.data.keyframes?.[shotId])
+        if (missing.length) store.update(project.id, p => {
+          const latestBoard = current(p, 'storyboard')
+          if (!latestBoard || latestBoard.ref !== board.ref) return
+          const keyframes = { ...latestBoard.data.keyframes }
+          for (const [shotId, job] of missing) if (!keyframes[shotId]) keyframes[shotId] = job.result.asset_ref
+          apply(p, p.members.director, 'artifact', { type:'storyboard', data:{ ...clone(latestBoard.data), keyframes } })
+        })
+      }
       for (const job of Object.values(store.get(project.id).jobs)) {
         if (job.state === 'queued') start(project.id, job.id)
         if (job.state === 'awaiting_query' && job.config.adapter === 'dashscope' && job.plan.task === 'repaint' && canQueryOriginal(job))
           start(project.id, job.id, true)
       }
+      if (store.get(project.id).brief_dispatch?.status === 'running') startBriefDispatch(project.id)
     }
   }
-  return { start, recover, idle: () => Promise.all([...running.values()]) }
+  return { start, startBriefDispatch, preparePromptJobs, recover, idle: () => Promise.all([...running.values(), ...dispatching.values()]) }
 }

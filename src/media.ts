@@ -35,12 +35,21 @@ export async function referenceJpeg(file: string, compact = false, ensureMinimum
     return readFile(output)
   })
 }
-export async function locationPropReference(location: string, prop: string) {
+export async function locationPropReference(location: string, props: string | string[]) {
   return temp(async dir => {
     const output = join(dir, 'location-prop.jpg')
-    const tile = 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2'
-    await ff(['-i', mediaPath(location), '-i', mediaPath(prop), '-filter_complex',
-      '[0:v]'+tile+'[a];[1:v]'+tile+'[b];[a][b]hstack', '-frames:v', '1', '-q:v', '5', output])
+    const files = (Array.isArray(props) ? props : [props]).filter(Boolean)
+    const tile = 'scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=white'
+    const columns = 2
+    const rows = Math.ceil(files.length / columns)
+    const layout = files.map((_, index) => `${(index % columns) * 512}_${Math.floor(index / columns) * 512}`).join('|')
+    const prepared = files.map((_, index) => `[${index + 1}:v]${tile}[p${index}]`).join(';')
+    const stack = files.map((_, index) => `[p${index}]`).join('')
+    const propSheet = files.length === 1 ? '[p0]null[props]' : `${stack}xstack=inputs=${files.length}:layout=${layout}:fill=white[props]`
+    const filter = `${prepared};${propSheet};` +
+      `[0:v]scale=-2:${rows * 512}[location];[location][props]hstack=inputs=2[out]`
+    await ff(['-i', mediaPath(location), ...files.flatMap(file => ['-i', mediaPath(file)]), '-filter_complex',
+      filter, '-map', '[out]', '-frames:v', '1', '-q:v', '5', output])
     return readFile(output)
   })
 }
@@ -81,8 +90,12 @@ export async function mockImage(shot: number) {
 export async function renderSceneLayout(layout: any) {
   return temp(async dir => {
     const elements:any[] = []
+    for (const zone of layout.clearance_zones ?? []) {
+      elements.push({type:'zone',x:zone.x,y:zone.y,w:zone.w,d:zone.h})
+      elements.push({type:'label',x:zone.x,y:zone.y,text:zone.name,size:8})
+    }
     for (const item of layout.objects) {
-      elements.push({type:'rect',x:item.x,y:item.y,w:item.w,d:item.h,orient:'N'})
+      elements.push({type:/柜台/.test(item.name) ? 'counter' : 'rect',x:item.x,y:item.y,w:item.w,d:item.h,orient:'N'})
       elements.push({type:'label',x:item.x,y:item.y,text:item.name,size:9})
     }
     for (const person of layout.people) {
@@ -92,7 +105,9 @@ export async function renderSceneLayout(layout: any) {
       for(let i=1;i<points.length;i++) { const [x,y]=points[i-1],dx=points[i][0]-x,dy=points[i][1]-y,distance=Math.hypot(dx,dy)
         if (distance>0.01) elements.push({type:'arrow',at:[x+dx/1.5,y+dy/1.5],dir:[dx,dy],size:distance/1.65}) }
     }
-    const plan={room:{bounds:{xmin:0,ymin:0,xmax:10,ymax:8}},elements,camera:{x:layout.camera.x,y:layout.camera.y,facing:layout.camera.facing,label:'机位'},style:{compass:true}}
+    const cameras=layout.cameras?.length ? layout.cameras : [layout.camera]
+    for (const camera of cameras) elements.push({type:'camera',x:camera.x,y:camera.y,facing:camera.facing,label:camera.label ?? '机位'})
+    const plan={room:{bounds:{xmin:0,ymin:0,xmax:10,ymax:8}},elements,style:{compass:true}}
     const input=join(dir,'layout.json'), output=join(dir,'layout.png')
     await writeFile(input,JSON.stringify(plan))
     const python=join(root,'.venv-scene/bin/python')

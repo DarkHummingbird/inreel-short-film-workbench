@@ -44,7 +44,9 @@ python3 -m venv .venv-scene
 
 模型配置同时支持项目采购单价：输入 Token / 千、输出 Token / 千、图片 / 次、视频 / 秒、配音 / 字。真实生成前显示人民币预估价；没有填写单价时明确显示“未配置”。任务页把预估价、任务回执用量和运营录入的实际账单分开。CNY/USD 账单支持账期、供应商账单号和备注。
 
-生产 Agent 已接入两个外部方法来源的可执行改编：分镜使用 `video-storyboard` 的连续性和镜头变化规则，镜头生成使用 `visual-video` 的三细节、单一主动运镜和结尾画面规则。任务详情会记录来源、许可证、改编内容、实际注入状态和未执行部分。`visual-video` 使用 CC BY 4.0，署名 Serge Shima / [smixs/visual-skills](https://github.com/smixs/visual-skills)。质检 Agent 和内容审核 Agent 已停用；画面和成片质检由编导、运营人工看片完成。
+生产 Agent 已接入两个外部方法来源的可执行改编：分镜使用 `video-storyboard` 的连续性和镜头变化规则，镜头生成使用 `visual-video` 的三细节、单一主动运镜和结尾画面规则。任务详情会记录来源、许可证、改编内容、实际注入状态和未执行部分。`visual-video` 使用 CC BY 4.0，署名 Serge Shima / [smixs/visual-skills](https://github.com/smixs/visual-skills)。画面和成片由编导、运营按节点人工看片。
+
+技术俯视布局必须同时记录实体和负空间：柜台、桌子要有服务站立区，入口和人物路线要有通行区。服务区不能与实体重叠；最终生图请求会自动追加这些机器可读的空间硬约束，避免只靠单次提示词遗漏柜台内侧或 L 形内凹区域。
 
 分镜和镜头生成前可点击“查看提示词与素材”，检查实际发送给 Agent 的完整提示词、结构化输入和参考图；预检不会创建任务或产生费用。人物、关键帧、场景、道具、新视角、调度图和视频都支持先生成可编辑的最终提示词，再用修改后的提示词生成媒体。逐镜视频区会始终显示关键帧、场景和分镜确认状态，满足条件后开放生成模式和素材勾选。运营可在任务页清理失败与待查询任务，成功任务和产物不会被删除。
 
@@ -56,7 +58,7 @@ python3 -m venv .venv-scene
 
 创作流程中，“确认节点 2：完整剧情剧本”只包含场景、动作、情绪和对白；确认后才转换为分镜脚本，由“确认节点 3：分镜脚本与镜头清单”检查景别、机位、镜头时长和前后承接。剧情剧本中出现镜头语言会被服务端拒绝提交。
 
-Wan 3.0 支持原生音频。每种交付语言都先生成包含该语言实际对白、气息和心声的专属视频，后期只增加字幕和背景音乐；只有原生音轨不可用时才生成逐句补录配音。旧项目中的 TTS 文件和历史成片继续保留，不会被新规则覆盖。
+Wan 3.0 支持原生音频。每种交付语言都先生成包含该语言实际对白、气息和心声的专属视频，后期增加字幕，背景音乐可选；没有音乐时继续保留原生对白、环境声和动作声。只有原生音轨不可用时才生成逐句补录配音。旧项目中的 TTS 文件和历史成片继续保留，不会被新规则覆盖。
 
 语言页会按镜头生成并选用各语种专属视频，再以该语种视频生成同步预览和成片。页面显示实际波形、字幕时间滑块和所属镜头时间范围。任务看板默认按制作阶段折叠；负责人反馈会同时通知运营和编导并显示在项目时间线。
 
@@ -96,6 +98,7 @@ bash scripts/configure-bailian.sh
 | `DASHSCOPE_WORKSPACE_ID` | 同地域的业务空间 ID |
 | `DASHSCOPE_REGION` | `cn-beijing`（默认）或 `ap-southeast-1` |
 | `DASHSCOPE_TEXT_MODEL` | 默认 `qwen3.8-flash`，用于结构化 Agent、创意、剧本、分镜和翻译 |
+| `DASHSCOPE_VISION_MODEL` | 默认 `qwen3-vl-plus`，用于读取主视觉图片并反推空间布局 |
 | `DASHSCOPE_TEXT_THINKING` | 默认开启；设为 `0` 关闭文字 Agent 深度思考 |
 | `DASHSCOPE_TEXT_STREAM` | 设为 `1` 时接收流式文字响应，在首段记录原请求号 |
 | `DASHSCOPE_IMAGE_MODEL` | 默认 `qwen-image-3.0-pro`，用于角色参考和关键帧 |
@@ -112,7 +115,7 @@ node --env-file="$HOME/.config/short-film-workbench/bailian.env" --experimental-
 node --env-file="$HOME/.config/short-film-workbench/bailian.env" --experimental-transform-types scripts/real-sample.ts speech
 ```
 
-小样通过后启动真实模式。使用独立数据目录可把模拟项目与真实项目隔开。真实模式的背景音乐由编导上传，FFmpeg 使用固定交付清单渲染。镜头与成片的画面、字幕、口型、音轨和质量由编导、运营按节点人工检查；系统不再创建质检或内容审核 Agent 任务。
+小样通过后启动真实模式。使用独立数据目录可把模拟项目与真实项目隔开。真实模式的背景音乐由编导按需上传；不选音乐时直接使用原生音轨，FFmpeg 仍按固定交付清单渲染。镜头与成片的画面、字幕、口型、音轨和质量由编导、运营按节点人工检查。
 
 ```sh
 MODEL_MODE=dashscope DATA_DIR=data/real PORT=3182 node --env-file="$HOME/.config/short-film-workbench/bailian.env" --experimental-transform-types src/server.ts

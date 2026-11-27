@@ -86,7 +86,7 @@ test('两镜双语交付固定看片清单，逐镜保留原声并撤回受影�
   const select = (shot_id: string, ref: string) => change('select', { shot_id, ref, language:'en', decision:'accept', note:'已检查' })
   const saveLanguage = (language: string, lines: any[]) => change('artifact', { type:'language', language, data:{ reviewed:true, lines } })
   const draft = (language: string) => current(state(), 'language', language)
-  const preview = (language: string) => enqueue({ task:'preview', language, music_ref:musicRef })
+  const preview = (language: string, music_ref = musicRef) => enqueue({ task:'preview', language, music_ref })
   const approve = (language: string, previewRef = draft(language).data.preview_ref) =>
     change('decide', { step:5, ref:draft(language).ref, decision:'approve', preview_ref:previewRef })
   const lines = shots.map((shot, index) => ({
@@ -96,10 +96,11 @@ test('两镜双语交付固定看片清单，逐镜保留原声并撤回受影�
   }))
 
   saveLanguage('zh-CN', lines)
-  await finish(preview('zh-CN'))
+  await finish(preview('zh-CN', ''))
   const zhConfirmation = approve('zh-CN')
   const zhFinalJob = await finish(enqueue({ task:'assemble', language:'zh-CN' }))
   const zhFinal = state().artifacts[zhFinalJob.result.artifact_ref]
+  assert.equal(zhFinal.data.delivery_manifest.music, null)
   change('submit', { ref:zhFinal.ref })
   const zhDelivery = change('decide', { step:6, ref:zhFinal.ref, decision:'approve', file_ref:zhFinal.data.file_ref, content_checked:true }, op)
 

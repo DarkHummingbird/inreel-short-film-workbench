@@ -16,10 +16,12 @@ test('每个项目保存独立 API Key 配置文件且权限为 600', () => {
     assert.equal(dashscopeConfig(second).apiKey, 'team-b-secret')
     assert.equal(dashscopeConfig(first).workspace, 'team-a-space')
     assert.equal(dashscopeConfig(second).workspace, 'team-b-space')
+    assert.equal(dashscopeConfig(first).vision, 'qwen3-vl-plus')
     assert.equal(statSync(providerConfigPath(first)).mode & 0o777, 0o600)
     assert.equal(JSON.parse(readFileSync(providerConfigPath(first), 'utf8')).api_key, 'team-a-secret')
     assert.equal(providerConfigStatus(first).pricing.video_second, 0.1)
   assert.equal(providerConfigStatus(first).text_thinking, true)
+    assert.equal(providerConfigStatus(first).models.vision, 'qwen3-vl-plus')
     assert.equal(JSON.parse(readFileSync(providerConfigPath(second), 'utf8')).api_key, 'team-b-secret')
   } finally {
     for (const id of [first, second]) { try { unlinkSync(providerConfigPath(id)) } catch {} }
@@ -49,6 +51,11 @@ test('百炼请求协议、首帧能力、用量与原任务查询', async () =>
   assert.equal(textBody.messages[1].content, '{"id":"example"}')
   assert.equal(textBody.enable_thinking, true)
   assert.deepEqual(logs[0].result.usage, [{ unit:'input_tokens',quantity:8 },{ unit:'output_tokens',quantity:5 }])
+  const wrappedAdapter = dashscope(config, () => {}, (async () => Response.json({
+    id:'req-wrapped',
+    choices:[{ message:{ content:'```json\n[{"ok":true}]\n```' } }],
+  })) as typeof fetch)
+  assert.deepEqual(await wrappedAdapter.json('只输出 JSON',{}), { ok:true })
   const stored = await persist(Buffer.from('isolated-transport-fixture'), 'png', { kind: 'image', width:720, height:1280 })
   const plan = { first_frame_ref:'frame@v1', video_prompt:'hold', avoid:[], duration_ms:7000 }
   assert.equal(await adapter.startMedia('video', plan, { 'frame@v1': stored }), 'task-video')
@@ -61,6 +68,11 @@ test('百炼请求协议、首帧能力、用量与原任务查询', async () =>
   assert.equal(sent[2].method,'GET')
   assert.equal(sent.filter(call => call.url.endsWith('/video-synthesis')).length,1)
   const production = { references: { location: 'station@v1', prop: 'case@v1' },
+    layout:{ geometry:{ clearance_zones:[{
+      zone_id:'counter_service',name:'柜台内侧站立区',kind:'service_area',
+      x:4,y:5,w:1.2,h:.8,attached_object_id:'counter_main',
+      requirement:'柜台内侧必须保留连续可站人的操作地面',
+    }] } },
     wardrobe: [{ character_id: 'person', ref: 'person_wardrobe@v1', description: '浅灰外套' }] }
   assert.equal(await adapter.startMedia('image', { image_prompt:'scene', composition:'wide', avoid:[],
     reference_map:[{ character_id:'person',asset_ref:'frame@v1' }], production },
@@ -68,8 +80,10 @@ test('百炼请求协议、首帧能力、用量与原任务查询', async () =>
   const content = JSON.parse(sent[3].body).input.messages[0].content
   assert.equal(content.length, 4)
   assert.equal(content[0].image,payload.input.media[0].url)
-  assert.match(content[3].text, /图2对应场景，图3对应道具/)
+  assert.match(content[3].text, /图2对应场景主视角，图3对应道具参考/)
   assert.match(content[3].text, /服装使用已选版本：person：浅灰外套/)
+  assert.match(content[3].text, /空间负空间硬约束/)
+  assert.match(content[3].text, /柜台内侧站立区/)
   assert.deepEqual(logs.filter(entry => entry.name === 'compiled_request').at(-1).result.references.map(entry => entry.ref),
     ['frame@v1', 'station@v1', 'case@v1'])
   assert.equal(await adapter.startMedia('video', {...plan, video_mode:'references',video_references:[{ref:'frame@v1',role:'人物'},{ref:'scene@v1',role:'场景'}]}, {'frame@v1':stored,'scene@v1':stored}), 'task-video')
@@ -83,6 +97,28 @@ test('百炼请求协议、首帧能力、用量与原任务查询', async () =>
   const converted=await persist(Buffer.from(uri.split(',')[1],'base64'),'jpg')
   const size=await probe(mediaPath(converted.file))
   assert.ok(size.width>=240 && size.height>=240)
+  const visionSent: any[] = []
+  const visionReceipts: any[] = []
+  const visionAdapter = dashscope({ ...config, vision:'qwen3-vl-plus' }, (_, receipt) => visionReceipts.push(receipt), (async (url:any, options:any) => {
+    visionSent.push({url:String(url),...options})
+    return Response.json({ id:'req-vision', choices:[{message:{content:'{"ok":true}'}}], usage:{prompt_tokens:10,completion_tokens:2} })
+  }) as typeof fetch)
+  assert.deepEqual(await visionAdapter.json('读取图片并输出 JSON', { task:'layout' }, 'vision', [stored]), { ok:true })
+  const visionBody=JSON.parse(visionSent[0].body)
+  assert.equal(visionBody.model,'qwen3-vl-plus')
+  assert.equal(visionBody.stream,undefined)
+  assert.equal(visionBody.enable_thinking,false)
+  assert.equal(visionBody.messages[1].content[0].type,'image_url')
+  assert.match(visionBody.messages[1].content[0].image_url.url,/^data:image\/png;base64,/)
+  assert.equal(visionBody.messages[1].content[1].type,'text')
+  assert.equal(visionReceipts.at(-1).raw_content, '{"ok":true}')
+  const invalidVision = dashscope({ ...config, vision:'qwen3-vl-plus' }, () => {}, (async () => Response.json({
+    id:'req-vision-invalid',
+    choices:[{ message:{ content:'0.0', reasoning_content:'过长但仍未形成最终对象' }, finish_reason:'length' }],
+    usage:{ prompt_tokens:10, completion_tokens:2 },
+  })) as typeof fetch)
+  await assert.rejects(() => invalidVision.json('读取图片并输出 JSON', { task:'layout' }, 'vision', [stored]),
+    /不是 JSON 对象（实际返回：0\.0）/)
 })
 
 test('流式文字任务保留首段回执，收到结束标记后解析 JSON', async () => {

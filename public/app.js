@@ -1,25 +1,62 @@
 const root = document.querySelector('#app')
 const message = document.querySelector('#message')
+function confirmAction(message, { title = '确认继续？', detail = '', confirmLabel = '确认继续' } = {}) {
+  const dialog = document.querySelector('#confirmation-dialog')
+  const previousFocus = document.activeElement
+  dialog.querySelector('#confirmation-title').textContent = title
+  dialog.querySelector('#confirmation-message').textContent = message
+  const detailNode = dialog.querySelector('#confirmation-detail')
+  detailNode.textContent = detail
+  detailNode.hidden = !detail
+  const accept = dialog.querySelector('[data-confirm-accept]')
+  const cancel = dialog.querySelector('[data-confirm-cancel]')
+  accept.textContent = confirmLabel
+  return new Promise(resolve => {
+    let accepted = false
+    const onAccept = () => { accepted = true; dialog.close() }
+    const onCancel = () => dialog.close()
+    const onClose = () => {
+      accept.removeEventListener('click', onAccept)
+      cancel.removeEventListener('click', onCancel)
+      dialog.removeEventListener('close', onClose)
+      if (previousFocus?.isConnected) previousFocus.focus()
+      resolve(accepted)
+    }
+    accept.addEventListener('click', onAccept)
+    cancel.addEventListener('click', onCancel)
+    dialog.addEventListener('close', onClose)
+    dialog.showModal()
+    cancel.focus()
+  })
+}
 const labels = { operations: '运营 · 林', director: '编导 · 周', reviewer: '历史审核账号 · 吴（仅旧项目）', owner: '负责人 · 陈', guest: '访客' }
 const langs = { 'zh-CN': '中文', en: '英文', th: '泰语' }
 const checkpointNames = { 1:'创意方向', 2:'完整剧情剧本', 3:'分镜脚本与镜头清单', 4:'画面与接镜', 5:'语言素材', 6:'成片交付' }
 const checkpointName = step => '确认节点 ' + step + '：' + (checkpointNames[step] ?? '')
+const promptTaskLabels = { reference:'人物参考', keyframe:'关键帧', repaint:'局部重绘', location_reference:'场景', prop_reference:'道具', location_view:'场景新视角', blocking_plan:'俯视调度', layout_plan:'空间布局', prop_plan:'道具规划', video:'逐镜视频' }
 const states = { draft:'草稿', pending_review:'待确认', approved:'已通过', returned:'已退回', needs_recheck:'待复核', queued:'排队中', running:'处理中', succeeded:'已完成', failed:'失败', awaiting_query:'待查询', superseded:'历史结果' }
-const notifications = { brief_submitted:'Brief 已提交', review:'待你确认', returned:'已退回修改', approved:'已确认', select_languages:'请选择目标语种', owner_feedback:'负责人反馈' }
+const notifications = { brief_submitted:'Brief 已提交', review:'待你确认', returned:'已退回修改', approved:'已确认', select_languages:'请选择目标语种', owner_feedback:'负责人反馈', operations_feedback:'运营反馈' }
 const types = ['concept','script','storyboard','cut','language','delivery']
 const tabs = ['brief','story','assets','shots','language','delivery']
 const tabNames = ['需求','创意与剧情剧本','素材','分镜和画面','语言素材','成片交付']
 const allTabs = [...tabs,'jobs','models','team']
 const actors = { operations:'op_lin', director:'dir_zhou', owner:'owner_chen' }
 const actions = new Map()
-const remoteJobTasks = new Set(['producer','creative','writer','storyboard','reference','location_reference','prop_reference','location_view','blocking_plan','keyframe','repaint','video','music','director','translate','dubbing'])
+const remoteJobTasks = new Set(['producer','creative','writer','storyboard','layout_plan','prop_plan','reference','location_reference','prop_reference','location_view','blocking_plan','keyframe','repaint','video','music','director','translate','dubbing'])
+const mockVisualTasks = new Set(['reference','location_reference','prop_reference','location_view','blocking_plan','keyframe','repaint','video','music'])
+const watchedJobs = new Set()
+const automaticLayoutRuns = new Set()
+const openedPromptEditors = new Set()
+const activeInvocations = new Set()
+const reusedJobIds = new Set()
 let runtime = {mode:'mock'}
-let serial = 0, session, project, projects = [], inbox = [], usageOverview = { projects: [] }, modelConfig = {}, view = 'projects', tab = 'brief', language = 'zh-CN', focus = '', busy = false, messageTimer, usageGroup = 'stage', usageScope = 'all', completedEdit = false, taskPreview = null
+let serial = 0, invocationSerial = 0, session, project, projects = [], inbox = [], usageOverview = { projects: [] }, modelConfig = {}, view = 'projects', tab = 'brief', assetTab = 'characters', language = 'zh-CN', focus = '', messageTimer, usageGroup = 'stage', usageScope = 'all', completedEdit = false, taskPreview = null
 let writeCount = 0
 const formDrafts = new Map()
 let serverDrafts = {}
 const draftSyncTimers = new Map()
 let liveRefreshTimer, liveRefreshBusy = false, liveUpdatePending = false
+let writeQueue = Promise.resolve()
 const x = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const option = (v, label, selected) => '<option value="' + x(v) + '"' + (selected ? ' selected' : '') + '>' + x(label) + '</option>'
 const select = (name, values) => '<select name="' + name + '">' + values.join('') + '</select>'
@@ -32,7 +69,7 @@ const show = (value, title='查看数据') => '<details><summary>' + x(title) + 
 const tag = value => '<span class="tag ' + x(value) + '">' + x(states[value] ?? value) + '</span>'
 const card = (html, cls = '') => '<section class="panel ' + cls + '">' + html + '</section>'
 const row = html => '<div class="row actions">' + html + '</div>'
-const is = role => session?.role === role
+const is = role => session?.role === role || (session?.role === 'inspector' && ['operations','director','owner'].includes(role))
 const cur = (type, lang) => project?.artifacts[project.current[type + (lang ? ':'+lang : '')]]
 const active = (step, lang) => project?.confirmations[project.active[step + (lang ? ':'+lang : '')]]
 const base = () => '/api/projects/' + project.id
@@ -43,9 +80,92 @@ const note = item => item?.note ? '<p class="text">退回意见 · ' + x(item.no
 const video = (url, name) => '<video controls playsinline preload="metadata" src="' + x(url) + '" aria-label="' + x(name) + '"></video>'
 const picture = (ref, name) => '<img class="frame" src="' + x(media(ref)) + '" alt="' + x(name) + '">'
 const audio = (ref, name) => '<audio controls preload="metadata" src="' + x(media(ref)) + '" aria-label="' + x(name) + '"></audio>'
-function imagePicker(name, current, items) {
+const assetIsMock = asset => Boolean(asset?.job_id && project?.jobs[asset.job_id]?.config?.adapter === 'mock')
+const sceneGroupName = scene => String(scene ?? '').split(/[·，,；;]/)[0].trim()
+const stableSceneGroupId = value => {
+  let digest = 2166136261
+  for (const character of String(value ?? '')) digest = Math.imul(digest ^ character.codePointAt(0), 16777619)
+  return 'scene_' + (digest >>> 0).toString(36)
+}
+const sceneGroupForShot = shot => String(shot?.scene_group_id ?? '').trim() || stableSceneGroupId(sceneGroupName(shot?.scene) || shot?.shot_id)
+function propIdForAsset(ref) {
+  const asset = project?.assets?.[ref]
+  return asset?.prop_id ?? (asset?.job_id ? project?.jobs?.[asset.job_id]?.plan?.input?.prop_id : null) ?? null
+}
+function boundPropReference(shotId, propId) {
+  const binding = project?.artifacts?.[project.current.storyboard]?.data?.production?.[shotId] ?? {}
+  if (binding.props?.[propId]) return binding.props[propId]
+  return binding.prop && propIdForAsset(binding.prop) === propId ? binding.prop : ''
+}
+function boundPropReferences(shotId) {
+  const binding = project?.artifacts?.[project.current.storyboard]?.data?.production?.[shotId] ?? {}
+  const references = [...Object.values(binding.props ?? {}), ...(binding.prop ? [binding.prop] : [])].filter(Boolean)
+  return [...new Set(references)]
+}
+function withPropBinding(binding, propId, ref) {
+  const next = { ...(binding ?? {}) }
+  const props = { ...(next.props ?? {}) }
+  if (next.prop) {
+    const legacyPropId = propIdForAsset(next.prop)
+    if (legacyPropId && !props[legacyPropId]) props[legacyPropId] = next.prop
+    if (legacyPropId) delete next.prop
+  }
+  if (ref) props[propId] = ref
+  if (Object.keys(props).length) next.props = props
+  return next
+}
+function withoutPropBinding(binding, propId) {
+  const next = { ...(binding ?? {}) }
+  if (next.prop && propIdForAsset(next.prop) === propId) delete next.prop
+  const props = { ...(next.props ?? {}) }
+  delete props[propId]
+  if (Object.keys(props).length) next.props = props
+  else delete next.props
+  return next
+}
+function layoutIsCalibrated(asset, primaryRef) {
+  if (asset?.reference_kind !== 'layout' || !primaryRef) return false
+  if (asset.source_location && asset.source_location !== primaryRef) return false
+  if (asset.calibration_mode === 'manual') return false
+  const plan = asset.layout_plan_job_id ? project?.jobs?.[asset.layout_plan_job_id] : null
+  const data = plan?.result?.data ?? plan?.result?.response?.result
+  const zones = data?.layout?.clearance_zones
+  return plan?.state === 'succeeded' && plan?.vision_calibrated === true && plan?.plan?.input?.layout_context?.primary_view?.asset_ref === primaryRef &&
+    !(plan?.result?.response?.issues ?? []).some(issue => issue.code === 'camera_target_conflict') &&
+    Array.isArray(zones) && zones.length > 0 && zones.every(zone => zone?.kind !== 'service_area' || zone?.attached_object_id) && Boolean(data?.layout)
+}
+function suggestSceneViews(shots) {
+  const repeated = shots.length > 1
+  const content = shots.map(shot => [shot.scene, shot.framing, shot.camera, shot.start_state, shot.action, shot.end_state].filter(Boolean).join(' ')).join(' ')
+  const exterior = /(室外|外景|户外|草地|草坪|公园|路边|街道|马路|广场|河岸|海边|沙滩|操场|田野|巷口|校门|天桥|车站外)/.test(content)
+  const interior = /(室内|屋内|店内|房间|客厅|卧室|厨房|办公室|走廊|仓库|车厢|电梯|大堂|照相馆|咖啡馆|餐厅|教室|车间)/.test(content)
+  const moving = /(走进|走出|走向|跑向|跑过|穿过|绕过|拖起|推向|退到|起身|蹲下|来到|经过|移动|转身|停下)/.test(content) ||
+    shots.some(shot => shot.start_state && shot.end_state && shot.start_state !== shot.end_state)
+  const cast = new Set(shots.flatMap(shot => shot.character_ids ?? []))
+  const distinctCameras = new Set(shots.map(shot => String(shot.camera ?? '').trim()).filter(Boolean)).size
+  const spatialPressure = moving || distinctCameras > 1 || (cast.size > 1 && shots.length > 1)
+  const needsTechnicalLayout = repeated && interior && !exterior && spatialPressure
+  const explicitOverhead = /(俯拍|俯视|顶拍|正上方)/.test(content)
+  const needsOverhead = repeated && (needsTechnicalLayout || explicitOverhead)
+  const needsEntrance = repeated && /(进门|入口|推门|走进|从门口|门后进入)/.test(content)
+  const needsReverse = repeated && (/(反打|背面|背后|反向|相反方向)/.test(content) ||
+    (needsTechnicalLayout && distinctCameras > 1))
+  const reason = !repeated
+    ? '只有一条场景镜头，主视角足够，不生成俯视或其他视角。'
+    : exterior && !needsOverhead
+      ? '外景的空间边界通常不需要室内矩形俯视图；按镜头文字只保留主视角，确有入口或反向需求时再单独增加。'
+      : needsTechnicalLayout
+        ? '同一室内空间有多镜、人物移动或遮挡关系，建议主视角、技术布局和真实俯视，并按镜头需要增加进门/反向视角。'
+        : '同一场景虽有复用，但当前镜头没有足够的空间移动或机位变化压力，只保留主视角。'
+  return { repeated, exterior, interior, needsTechnicalLayout, needsOverhead, needsEntrance, needsReverse, reason }
+}
+const scenePrimaryRequest = (group, count) => '为场景组“' + group + '”生成一张可供 ' + count + ' 个分镜复用的主视角场景参考。只生成一张完整、无拼贴、无分格的照片，不包含俯视图、进门图或反向图。锁定空间结构、固定物位置、材质、光源方向和时间，画面不出现人物。'
+function imagePicker(name, current, items, preferredRef = '') {
   const unique=[...new Map(items.filter(Boolean).map(a => [a.ref,a])).values()]
-  return '<div class="asset-picker">' + select(name,[option("","请选择图片"),...unique.map((a,i) => option(a.ref,(a.filename || (a.reuse ? '沿用图片' : '候选图片 '+(i+1))) + ' · ' + a.ref,a.ref === current))]) + '<img class="asset-picker-preview" alt="新选择的图片预览" data-current-ref="' + x(current ?? '') + '" hidden></div>'
+  const displayed = current || (unique.some(a => a.ref === preferredRef) ? preferredRef : '')
+  return '<div class="asset-picker">' + select(name,[option("","请选择图片"),...unique.map((a,i) => option(a.ref,(assetIsMock(a) ? '模拟占位图 · ' : '') + (a.filename || (a.reuse ? '沿用图片' : '候选图片 '+(i+1))) + ' · ' + a.ref,a.ref === displayed))]) +
+    '<small class="asset-picker-note">' + (displayed && displayed !== current ? (assetIsMock(project.assets[displayed]) ? '自动显示最新模拟占位图；这不是正式选版。' : '自动显示最新生成候选；确认后请点击保存或绑定。') : '') + '</small>' +
+    '<img class="asset-picker-preview" alt="新选择的图片预览" data-current-ref="' + x(current ?? '') + '" src="' + (displayed ? x(media(displayed)) : '') + '"' + (displayed ? '' : ' hidden') + '></div>'
 }
 const languageOptions = values => Object.entries(langs).map(([code,name]) => '<label class="label-inline"><input type="checkbox" name="language" value="' + code + '"' + (values?.includes(code) ? ' checked' : '') + '> ' + name + '</label>').join('')
 const actorName = account => project?.member_profiles?.[account]?.name ?? (account === 'reviewer_wu' ? labels.reviewer : labels[Object.keys(actors).find(key => actors[key] === account)] || account)
@@ -60,6 +180,23 @@ function getForm(element, fallback) {
   const node = element.closest('form') || document.getElementById(fallback)
   if (!node) throw new Error('找不到当前编辑表单')
   return new FormData(node)
+}
+async function selectShotCandidate(element, shotId, ref, decision, language = '') {
+  const form = element.closest('form')
+  const noteField = form?.querySelector('[name="note"]')
+  const reviewNote = String(noteField?.value ?? '').trim()
+  if (!noteField || !reviewNote) {
+    noteField?.setAttribute('aria-invalid', 'true')
+    noteField?.focus()
+    throw new Error('看片后填写人工结论及理由')
+  }
+  await write('shots/' + encoded(shotId) + '/select', {
+    ref,
+    decision,
+    note: reviewNote,
+    ...(language ? { language } : {}),
+  })
+  flash((decision === 'accept' ? '看片通过并采用：' : '已退回此候选：') + ref)
 }
 function focusErrorField(field) {
   if (!field) return
@@ -94,12 +231,28 @@ function flash(text, error = false, field = '') {
   if (error) focusErrorField(field)
 }
 async function api(path, method = 'GET', body, headers = {}) {
-  const res = await fetch(path, { method, headers: { ...(body instanceof File ? {} : { 'Content-Type':'application/json' }), ...headers },
-    body: body === undefined ? undefined : body instanceof File ? body : JSON.stringify(body) })
-  const result = await res.json()
+  const init = { method, headers: { ...(body instanceof File ? {} : { 'Content-Type':'application/json' }), ...headers },
+    body: body === undefined ? undefined : body instanceof File ? body : JSON.stringify(body) }
+  let res, result
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch(path, init)
+      result = await res.json()
+      break
+    } catch {
+      if (attempt === 1) {
+        const networkError = new Error('连接中断，服务端未返回结果。请刷新页面后重试；原请求没有形成新的成功结果。')
+        networkError.code = 'network_interrupted'
+        throw networkError
+      }
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+  }
+  if (!res || !result) throw new Error('连接中断，服务端未返回结果')
   if (!res.ok) {
     const error = new Error(result.message + (result.field ? ' · ' + result.field : ''))
     error.field = result.field
+    error.code = result.code
     throw error
   }
   return result
@@ -108,6 +261,15 @@ async function refreshProject() {
   if (!project) return
   project = await api(base())
   if (project.languages.length && !project.languages.includes(language)) language = project.languages[0]
+  watchPendingProjectJobs()
+}
+function watchPendingProjectJobs() {
+  if (!session || !project) return
+  for (const item of Object.values(project.jobs)) {
+    if ((['queued','running'].includes(item.state) || (item.state === 'awaiting_query' && item.query_available)) && remoteJobTasks.has(item.plan.task)) {
+      watchBackgroundJob(item.id,item.plan.task)
+    }
+  }
 }
 async function refreshModelConfig() {
   if (!project) return
@@ -120,12 +282,22 @@ async function refreshDrafts() {
 async function refreshLists() {
   ;[projects, inbox, runtime, usageOverview] = await Promise.all([api('/api/projects'), api('/api/notifications'), api('/api/runtime'), api('/api/usage')])
 }
-async function write(path, body = {}) {
-  const result = await api(base() + '/' + path, 'POST', { expected_version: project.version, ...body }, { 'Idempotency-Key': crypto.randomUUID() })
-  await refreshProject()
+async function writeDetailed(path, body = {}) {
+  const projectId = project.id
+  const projectBase = base()
+  const initialVersion = project.version
+  const operation = writeQueue.then(async () => {
+    const expectedVersion = project?.id === projectId ? project.version : initialVersion
+    const result = await api(projectBase + '/' + path, 'POST', { expected_version: expectedVersion, ...body }, { 'Idempotency-Key': crypto.randomUUID() })
+    if (project?.id === projectId) await refreshProject()
+    return result
+  })
+  writeQueue = operation.catch(() => {})
+  const result = await operation
   writeCount++
-  return result.result
+  return result
 }
+async function write(path, body = {}) { return (await writeDetailed(path, body)).result }
 async function save(type, data, extra = {}) { return write('artifacts', { type, data, ...extra }) }
 async function fileUpload(element, field, purpose, meta = {}) {
   const file = getForm(element).get(field)
@@ -135,24 +307,70 @@ async function fileUpload(element, field, purpose, meta = {}) {
     'X-Asset-Purpose':purpose, 'X-Filename':encoded(file.name),
     ...(meta.reference_kind ? { 'X-Reference-Kind':meta.reference_kind } : {}),
     ...(meta.character_id ? { 'X-Character-Id':meta.character_id } : {}),
+    ...(meta.prop_id ? { 'X-Prop-Id':meta.prop_id } : {}),
   })
   await refreshProject()
   return result
 }
 async function job(task, args = {}) {
+  if (task === 'reference' && !args.prompt_only) {
+    const existing = latestJob('reference', j => !j.plan.prompt_only && j.plan.character_id === args.character_id)
+    if (['queued','running'].includes(existing?.state)) throw new Error('这个人物的参考图正在生成，请等待结果。')
+    if (existing?.state === 'awaiting_query') throw new Error('这个人物的上一项生成结果未知，请先在任务与用量核对原任务。')
+  }
   if (runtime.mode === 'dashscope' && remoteJobTasks.has(task) && !(task === 'translate' && args.language === 'zh-CN')) {
-    let estimate = ''
+    let estimate = '暂时无法获取费用预估，实际费用以百炼账单为准。'
     try {
       const preview = await api(base() + '/jobs/preview', 'POST', { task, ...args })
-      if (preview.estimate?.mode === 'remote') estimate = (preview.estimate.low || preview.estimate.high
-        ? '预估费用：¥' + Number(preview.estimate.low).toFixed(2) + '–¥' + Number(preview.estimate.high).toFixed(2) + '。'
-        : '费用单价尚未配置，无法预估金额。') + preview.estimate.note + '。'
+      if (preview.estimate?.mode === 'remote') {
+        const value = preview.estimate
+        const range = '¥' + Number(value.low).toFixed(2) + '–¥' + Number(value.high).toFixed(2)
+        const missing = value.note?.startsWith('未配置：')
+        estimate = missing
+          ? (value.low || value.high ? '已配置部分预估 ' + range + '；部分单价未配置，总费用无法预估。' : '尚未配置所需单价，无法预估费用。')
+          : '预估费用 ' + range + '。'
+        estimate += '实际费用以百炼账单为准。'
+      }
     } catch {}
-    if (!confirm('此操作会调用真实 AI 模型，可能产生费用。' + estimate + '实际扣费以所用账号的账单为准。确认继续吗？')) return false
+    if (!await confirmAction('这一步将调用真实 AI 模型并可能产生费用。', { title:'开始 AI 生成？', detail:estimate, confirmLabel:'开始生成' })) return false
   }
-  const request = await write('jobs', { task, ...args })
-  if (request.plan.production && !request.plan.prompt_only && ['queued','running'].includes(request.state)) {
-    flash('任务已提交，可继续制作其他镜头。请在任务与用量页刷新状态。')
+  let request, reusedJob = false
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await refreshProject()
+    try {
+      const written = await writeDetailed('jobs', { task, ...args })
+      request = written.result
+      reusedJob = written.reused_job === true
+      break
+    }
+    catch (error) {
+      if (error.code !== 'version_conflict' || !error.message.includes('项目版本已更新') || attempt === 2) throw error
+    }
+  }
+  if (reusedJob) reusedJobIds.add(request.id)
+  if (task === 'reference' && !request.plan.prompt_only && ['queued','running'].includes(request.state)) {
+    watchBackgroundJob(request.id, task)
+    flash(reusedJob ? '已复用人物参考任务 '+request.id.slice(0,8)+'，没有新增百炼申请。' : '人物参考图已提交，可继续为其他人物生成。')
+    render()
+    return request
+  }
+  if (['producer','creative','writer','storyboard'].includes(task) && ['queued','running'].includes(request.state)) {
+    watchBackgroundJob(request.id, task)
+    render()
+    flash(reusedJob ? '已复用任务 '+request.id.slice(0,8)+'，没有新增百炼申请。' : task === 'producer' ? '角色生成已提交，正在后台处理；可继续查看或恢复角色。' : task === 'writer' ? '剧情剧本生成已提交，正在后台处理。' : task === 'storyboard' ? '分镜转换已提交，正在后台处理。' : '创意生成已提交，正在后台处理。')
+    return request
+  }
+  if (['layout_plan','prop_plan'].includes(task) && ['queued','running'].includes(request.state)) {
+    watchBackgroundJob(request.id, task)
+    render()
+    flash(reusedJob ? '已复用任务 '+request.id.slice(0,8)+'，没有新增百炼申请。' : (task === 'layout_plan' ? '空间布局' : '道具清单') + '正在后台分析，完成后会自动显示。')
+    return request
+  }
+  if (runtime.mode === 'dashscope' && remoteJobTasks.has(task) &&
+      (['queued','running'].includes(request.state) || (request.state === 'awaiting_query' && request.query_available))) {
+    watchBackgroundJob(request.id, task)
+    render()
+    flash(reusedJob ? '已复用任务 '+request.id.slice(0,8)+'，没有新增百炼申请。' : (request.plan.prompt_only ? '提示词准备任务' : (usageJobLabels[task] ?? '生成任务')) + '已提交后台处理，可继续生成其他素材或切换页面。')
     return request
   }
   let result
@@ -162,6 +380,10 @@ async function job(task, args = {}) {
     await new Promise(resolve => setTimeout(resolve, 550))
   }
   await refreshProject()
+  if (reusedJob) {
+    render()
+    flash('已复用任务 '+request.id.slice(0,8)+'，没有新增百炼申请。', false)
+  }
   if (result.state === 'failed') {
     render()
     throw new Error(result.error.message + (result.error.field ? ' · ' + result.error.field : ''))
@@ -169,8 +391,141 @@ async function job(task, args = {}) {
   if (result.state !== 'succeeded') {
     tab = 'jobs'
     flash('任务状态 · ' + states[result.state])
+  } else if (runtime.mode === 'mock' && mockVisualTasks.has(task)) {
+    flash('已生成模拟占位图，仅用于流程检查；请勿作为真实素材采用。')
+  } else if (result.result?.asset_ref && task === 'layout_render') {
+    await autoAdoptGeneratedAsset(result)
+    render()
   }
   return result
+}
+function watchBackgroundJob(jobId, task) {
+  if (watchedJobs.has(jobId)) return
+  watchedJobs.add(jobId)
+  const watchedProjectId = project.id
+  ;(async () => {
+    try {
+      for (let attempt = 0; attempt < 180; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 2000))
+        if (!session || project?.id !== watchedProjectId) return
+        let result
+        try {
+          result = await api('/api/projects/' + watchedProjectId + '/jobs/' + encoded(jobId))
+        } catch {
+          continue
+        }
+        if (['queued', 'running'].includes(result.state)) continue
+        if (result.state === 'awaiting_query' && result.query_available) {
+          try {
+            result = await api('/api/projects/' + watchedProjectId + '/jobs/' + encoded(jobId) + '/query', 'POST', {})
+          } catch {
+            continue
+          }
+          if (['queued', 'running', 'awaiting_query'].includes(result.state)) continue
+        }
+        if (!session || project?.id !== watchedProjectId) return
+        await refreshProject()
+        let adopted = false
+        if (result.state === 'succeeded' && result.plan.prompt_only) {
+          openedPromptEditors.add(promptPlanId(task,{
+            shot_id:result.plan.shot_id,
+            character_id:result.plan.character_id,
+            language:result.plan.language,
+            view_role:result.plan.input?.scene_view_role,
+            prop_id:result.plan.input?.prop_id,
+          }))
+          render()
+          flash((promptTaskLabels[task] ?? '素材') + '提示词已准备，正在展开提示词编辑器。')
+          return
+        }
+        if (result.state === 'succeeded') {
+          try { adopted = await autoAdoptGeneratedAsset(result) }
+          catch { adopted = false }
+        }
+        render()
+        if (result.state === 'succeeded') {
+          flash(task === 'prop_plan' ? '道具清单已生成，请检查需要单独制作的道具。' :
+            (usageJobLabels[task] ?? '素材') + '已生成' + (adopted ? '并自动采用。' : '，请检查最新候选。'))
+        } else {
+          flash((usageJobLabels[task] ?? '素材') + '任务状态 · ' + states[result.state], true)
+        }
+        return
+      }
+      if (session && project?.id === watchedProjectId) {
+        flash((usageJobLabels[task] ?? '素材') + '仍在后台处理；可继续操作，稍后刷新项目查看结果。')
+      }
+    } finally {
+      watchedJobs.delete(jobId)
+    }
+  })()
+}
+function ensureSceneLayoutRender(planJob, layout) {
+  if (!planJob?.id || !layout || automaticLayoutRuns.has(planJob.id)) return
+  automaticLayoutRuns.add(planJob.id)
+  queueMicrotask(async () => {
+    try {
+      const rendered = await job('layout_render', {
+        shot_id:planJob.plan.shot_id,
+        layout,
+        layout_plan_job_id:planJob.id,
+        primary_ref:planJob.plan.input?.layout_context?.primary_view?.asset_ref ?? null,
+      })
+      if (rendered?.state === 'succeeded' && rendered.result?.asset_ref) {
+        flash('空间布局已恢复，技术俯视坐标图已生成并自动绑定。')
+      }
+    } catch (error) {
+      render()
+      flash('空间布局已读取，但技术俯视坐标图生成失败：' + error.message, true)
+    }
+  })
+}
+async function autoAdoptGeneratedAsset(job) {
+  const ref = job.result?.asset_ref
+  if (!ref || !['reference','location_reference','prop_reference','keyframe','repaint','layout_render','location_view'].includes(job.plan.task)) return false
+  await refreshProject()
+  const board = cur('storyboard')
+  if (!board) return false
+  if (job.plan.task === 'reference') {
+    await write('characters/' + encoded(job.plan.character_id) + '/reference', { board_ref:board.ref, ref })
+    return true
+  }
+  if (job.plan.task === 'location_reference') {
+    const shotIds = job.plan.input?.scene_context?.shot_ids
+    const members = Array.isArray(shotIds) && shotIds.length
+      ? board.data.shots.filter(shot => shotIds.includes(shot.shot_id))
+      : board.data.shots.filter(shot => sceneGroupForShot(shot) === sceneGroupForShot(board.data.shots.find(item => item.shot_id === job.plan.shot_id)))
+    const production = { ...board.data.production }
+    for (const shot of members) production[shot.shot_id] = { ...(production[shot.shot_id] ?? {}), location:ref }
+    await save('storyboard', { ...board.data, production })
+    return members.length > 0
+  }
+  if (job.plan.task === 'prop_reference') {
+    return false
+  }
+  if (job.plan.task === 'blocking_plan') {
+    return false
+  }
+  if (job.plan.task === 'layout_render') {
+    const members = board.data.shots.filter(shot => sceneGroupForShot(shot) === job.plan.scene_group_id)
+    const production = { ...board.data.production }
+    for (const shot of members) production[shot.shot_id] = { ...(production[shot.shot_id] ?? {}), layout:ref }
+    await save('storyboard', { ...board.data, production })
+    return members.length > 0
+  }
+  if (job.plan.task === 'location_view') {
+    if (job.plan.input?.scene_view_role !== 'overhead') return false
+    const shotIds = job.plan.input?.scene_context?.shot_ids
+    const members = Array.isArray(shotIds) && shotIds.length
+      ? board.data.shots.filter(shot => shotIds.includes(shot.shot_id))
+      : board.data.shots.filter(shot => sceneGroupForShot(shot) === sceneGroupForShot(board.data.shots.find(item => item.shot_id === job.plan.shot_id)))
+    const production = { ...board.data.production }
+    for (const shot of members) production[shot.shot_id] = { ...(production[shot.shot_id] ?? {}), top:ref }
+    await save('storyboard', { ...board.data, production })
+    return members.length > 0
+  }
+  if (['keyframe','repaint'].includes(job.plan.task) && board.data.keyframes?.[job.plan.shot_id] === ref) return true
+  await save('storyboard', { ...board.data, keyframes:{ ...board.data.keyframes, [job.plan.shot_id]:ref } })
+  return true
 }
 const decision = (step, item, outcome, args = {}) => write('checkpoints/' + step + '/decide', { ref: item.ref, upstream: item.upstream, decision: outcome, ...args })
 const submit = item => write('artifacts/' + encoded(item.ref) + '/submit')
@@ -189,7 +544,7 @@ function history(type, selectedLang) {
       '<small>' + x(actorName(item.author)) + ' · ' + x(new Date(item.at).toLocaleString('zh-CN')) + '</small>' + show(item.data, '产物内容') +
       (is('director') && types.includes(item.type) && item.ref !== cur(item.type,item.language)?.ref ?
         row(button('恢复为新草稿',async()=>{
-          if (!confirm('恢复这个历史版本会重开受影响的下游确认，但不会覆盖历史文件或成片。继续吗？')) return false
+          if (!await confirmAction('恢复这个历史版本会重开受影响的下游确认，但不会覆盖历史文件或成片。继续吗？')) return false
           const restored=await write('artifacts/'+encoded(item.ref)+'/restore',{})
           flash('已从 '+item.ref+' 恢复为 '+restored.ref)
         },'small ghost')) : '') + '</div>').join('') + '</details>'
@@ -208,6 +563,7 @@ function enter(id, next = 'brief') {
   })
 }
 function switchTab(next) {
+  if (next === 'assets' && tab !== 'assets') assetTab = 'characters'
   tab = next
   focus = ''
   window.history.replaceState({}, '', '#project/' + project.id + '/' + tab)
@@ -257,7 +613,7 @@ function projectsPage() {
       x(item.languages.map(lang => langs[lang]).join(' · ') || '待定语种') + '</p>' +
       '<div class="project-card-bottom">' + button(state.my_turn ? '去处理' : '打开项目', () => enter(item.id, state.tab ?? 'brief'), state.my_turn ? 'small primary' : 'small') + '</div>', 'project-card' + (state.my_turn ? ' needs-me' : ''))
   }).join('')
-  const customOperator = !Object.values(actors).includes(session.account)
+  const customOperator = session.role !== 'inspector' && !Object.values(actors).includes(session.account)
   const teamFields = '<details class="team-fields"' + (customOperator ? ' open' : '') + '><summary>团队成员账号</summary>' +
     '<p class="muted">新账号填写姓名和至少 8 位初始密码；已有成员只填账号，密码留空。</p><div class="grid">' +
     label('编导账号',input('director_account','','text')) + label('编导姓名',input('director_name','','text')) + label('编导初始密码',input('director_password','','password')) + '</div><div class="grid">' +
@@ -291,7 +647,7 @@ function projectsPage() {
 }
 function inboxPage() {
   const destination = { brief:'brief', concept:'story', script:'story', storyboard:'shots', cut:'shots', language:'language', delivery:'delivery' }
-  const actionLabel = { brief_submitted:'准备创意', review:'去处理', returned:'查看退回原因', approved:'查看结果', select_languages:'选择语种', owner_feedback:'查看反馈' }
+  const actionLabel = { brief_submitted:'准备创意', review:'去处理', returned:'查看退回原因', approved:'查看结果', select_languages:'选择语种', owner_feedback:'查看反馈', operations_feedback:'查看反馈' }
   const itemCard = item => {
     const needsAction = !item.closed_at && !['approved'].includes(item.kind)
     return '<div class="list-item notice-card ' + (!item.read_at ? 'notice-unread' : '') + '"><div class="spread"><div><b>' +
@@ -327,7 +683,10 @@ function briefPage() {
     : brief.target_languages ?? (project.languages.length ? project.languages : ['zh-CN'])
   const draftData = el => {
     const f = getForm(el)
-    return { ...brief, raw:f.get('raw'), source_ref:f.get('source') || null, goal:f.get('goal'), theme:f.get('theme'), target_duration_ms: Number(f.get('duration'))*1000,
+    const useScript = f.get('brief_input_mode') === 'script'
+    const sourceRef = useScript ? f.get('source') || null : null
+    const sourceScript = !useScript && !brief.source_ref ? brief.source_script : null
+    return { ...brief, raw:useScript ? '' : f.get('raw'), source_ref:sourceRef, source_script:sourceScript, goal:f.get('goal'), theme:f.get('theme'), target_duration_ms: Number(f.get('duration'))*1000,
       target_languages:f.getAll('language'), due:f.get('due'), audience:f.get('audience'), planned_shot_count:Number(f.get('shots')) }
   }
   const editable = form('brief-editor',
@@ -335,25 +694,27 @@ function briefPage() {
     label('故事关系', select('theme', [option('','请选择……',!brief.theme), option('GL','女性 × 女性（GL）',brief.theme === 'GL'), option('BL','男性 × 男性（BL）',brief.theme === 'BL')])) +
     label('目标时长（秒）', input('duration', (brief.target_duration_ms ?? 36000)/1000, 'number')) +
     label('计划镜头数', input('shots', brief.planned_shot_count ?? 5, 'number')) + '</div>' +
-    label('想法或原剧脚本', area('raw', brief.raw)) +
+    label('创作来源', select('brief_input_mode', [option('idea','从想法开始',!brief.source_ref), option('script','上传或选择已有剧本',Boolean(brief.source_ref))])) +
+    '<div data-brief-input="idea"' + (brief.source_ref ? ' hidden' : '') + '>' + label('创作想法', area('raw', brief.raw)) + '</div>' +
     '<div class="grid">' + label('目标受众', input('audience', brief.audience)) + label('期望交付时间', input('due', brief.due, 'date')) + '</div>' +
-    label('已有剧本', select('source', [option('','从想法开始'), ...Object.values(project.assets).filter(a => a.kind === 'script').map(a => option(a.ref,a.filename,a.ref === brief.source_ref))])) +
+    '<div data-brief-input="script"' + (brief.source_ref ? '' : ' hidden') + '>' +
+    label('选择已上传的剧本', select('source', [option('','请选择已上传的剧本'), ...Object.values(project.assets).filter(a => a.kind === 'script').map(a => option(a.ref,a.filename,a.ref === brief.source_ref))])) +
     label('上传剧本（TXT / MD / DOCX / DOC）', '<input type="file" name="document" accept=".txt,.md,.markdown,.docx,.doc">') +
     button('上传并查看提取文本', async el => {
       const data = draftData(el)
       const asset = await fileUpload(el, 'document', 'script')
       await write('brief', { data: { ...data, source_ref:asset.ref } })
     }, 'small') +
-    (sourceAsset?.text ? '<div class="list-item text">' + x(sourceAsset.text) + '</div>' : '') +
+    '<div class="list-item text" data-brief-script-preview' + (sourceAsset?.text ? '' : ' hidden') + '>' + x(sourceAsset?.text ?? '') + '</div></div>' +
     '<fieldset><legend>目标语种（至少选一种）</legend><div class="row">' + languageOptions(targetLanguages) + '</div></fieldset>' +
-    row(button('保存草稿', el => write('brief', { data:draftData(el) })) +
-      button('提交给编导', el => write('brief/submit', { data:draftData(el) }), 'primary') +
-      button('AI 整理需求', async el => { await write('brief', { data:draftData(el) }); await job('producer') }, 'ghost') +
+    row(button('保存草稿', async el => { await write('brief', { data:draftData(el) }); flash('Brief 草稿已保存，可以继续编辑或提交给编导') }) +
+      button('提交 Brief 并开始制作', async el => { const data = draftData(el); if (getForm(el).get('brief_input_mode') === 'script' && !data.source_ref) throw new Error('请先上传或选择剧本'); if (runtime.mode === 'dashscope' && !await confirmAction('提交后将自动调用导演、制片和创意模型，可能产生费用。确认开始吗？')) return false; await write('brief/submit', { data, auto_dispatch:true }); switchTab('story'); flash('Brief 已提交，请查看自动派工状态。') }, 'primary') +
+      button('AI 整理需求', async el => { const data = draftData(el); if (getForm(el).get('brief_input_mode') === 'script' && !data.source_ref) throw new Error('请先上传或选择剧本'); await write('brief', { data }); const result = await job('producer'); if (result?.state === 'succeeded') flash('需求整理已完成，请查看下方整理结果') }, 'ghost') +
       (item ? button('追加所选语种', el => write('languages', { languages:getForm(el).getAll('language') }), 'ghost') : '')))
   const episode = project.episode
   const previous = episode ? '<p class="muted">' + x('接续《' + episode.previous_title + '》 · ' + episode.board_ref) + '</p>' +
     (episode.ending ? '<p class="text">' + x('上集结尾：' + episode.ending) + '</p>' : '') : ''
-  const producerCard = producer?.normalized_brief ? card('<div class="spread"><h2>制片整理建议</h2>' + tag('未应用') + '</div><p class="muted">这是 AI 对原文的整理结果，不会自动覆盖你的 Brief。核对后再写入草稿。</p>' +
+  const producerCard = producer?.normalized_brief ? card('<div class="spread"><h2>AI 需求整理结果</h2>' + tag('未应用') + '</div><p class="muted">这是对 Brief 的整理建议。确认后可以填入草稿，再提交给编导。创意方向将在编导生成并提交后，由运营选择。</p>' +
     '<div class="producer-summary">' + Object.entries({
       goal:'制作目标', theme:'故事关系', premise:'故事前提', audience:'目标受众', hook:'开场钩子',
       ending_constraint:'结尾限制', target_duration_ms:'目标时长（毫秒）', target_languages:'目标语种',
@@ -362,18 +723,32 @@ function briefPage() {
     (producer.missing_fields?.length ? '<p class="text"><b>仍待补充</b><br>'+x(producer.missing_fields.map(readableFact).join('；'))+'</p>' : '') +
     (producer.proposed_characters?.length ? '<p class="text"><b>候选角色</b><br>'+x(producer.proposed_characters.map(person => person.name).join('、'))+'</p>' : '') +
     row(button('把制片摘要填入草稿',()=>write('brief',{data:{...brief,...producer.normalized_brief,target_languages:producer.normalized_brief.target_languages ?? brief.target_languages,planned_shot_count:producer.normalized_brief.planned_shot_count ?? brief.planned_shot_count}}),'small primary'))) : ''
-  return card(statusHeading('运营 Brief', item) + version(item) + previous +
+  return card(statusHeading('运营 Brief', item) + version(item) + (!item && cur('brief_draft') ? '<p class="muted">草稿已保存，尚未提交给编导。</p>' : '') + previous +
+    (producerCard ? '<p class="job-notice">AI 需求整理结果已生成，可在本页表单下方查看。</p>' : '') +
     (completed && !completedEdit ? '<p class="job-notice">项目已完成。需求内容默认只读，避免误改已通过的分镜、语言素材和成片。</p>' : '') +
     (completed && completedEdit ? '<p class="job-notice">修改模式已开启：保存或重新提交需求会重开下游确认，历史版本和已通过文件仍会保留。</p>' : '') +
     (is('operations') && (!completed || completedEdit) ? editable : item ? '<p class="text">' + x(item.data.raw || item.data.source_script) + '</p>' + show(item.data, '需求规格') : '<p class="muted">等待运营提交 Brief。</p>') +
-    (is('operations') && completed && !completedEdit ? row(button('修改需求并重开流程',() => {
-      if (!confirm('修改需求会使后续确认失效，并需要重新制作或审核。已有历史文件会保留。继续吗？')) return false
+    (is('operations') && completed && !completedEdit ? row(button('修改需求并重开流程',async () => {
+      if (!await confirmAction('修改需求会使后续确认失效，并需要重新制作或审核。已有历史文件会保留。继续吗？')) return false
       completedEdit = true
     },'small')) : '') + history('brief')) + producerCard
 }
 function latestJob(task, predicate = () => true) {
   return Object.values(project.jobs).reverse().find(j => j.plan.task === task && predicate(j))
 }
+function generationProgress(job, label) {
+  const queued = job.state === 'queued'
+  const received = Boolean(job.provider_receipts?.agent?.request_id)
+  const stage = queued ? '等待任务开始' : received ? '模型已开始返回内容，正在生成' : '正在连接模型并等待响应'
+  return '<section class="generation-progress" role="status" aria-live="polite"><div class="generation-progress-head"><div><b>' + x(label) + '</b><p>' + x(stage) + '</p></div><span data-generation-start="' + x(job.created_at) + '">已提交</span></div><div class="generation-progress-track" role="progressbar" aria-label="任务处理中，暂无具体百分比"><span></span></div><small>模型未提供百分比，完成后页面会自动更新。</small></section>'
+}
+function updateGenerationClocks() {
+  for (const node of document.querySelectorAll('[data-generation-start]')) {
+    const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(node.dataset.generationStart)) / 1000))
+    node.textContent = Number.isFinite(seconds) ? '已用 ' + Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒' : '处理中'
+  }
+}
+setInterval(updateGenerationClocks, 1000)
 async function showTaskPreview(key, task, args = {}) {
   try {
     const data = await api(base() + '/jobs/preview', 'POST', { task, ...args })
@@ -384,23 +759,57 @@ async function showTaskPreview(key, task, args = {}) {
   }
   return false
 }
+function planReferenceItems(plan) {
+  const input = plan?.input ?? {}
+  const refs = [
+    plan?.task === 'video' && input.keyframe_ref && { ref:input.keyframe_ref, role:'严格首帧' },
+    input.layout_context?.primary_view?.asset_ref && { ref:input.layout_context.primary_view.asset_ref, role:'主视觉图片 · 视觉校准输入' },
+    plan?.task === 'repaint' && plan?.production?.edit_base && { ref:plan.production.edit_base, role:'局部重绘底图' },
+    ...(plan?.production?.references ? Object.entries(plan.production.references).map(([role,ref]) => ({ ref, role:{ location:'场景主视角', prop:'道具', layout:'技术俯视坐标图', top:'俯视场景图' }[role] ?? role })) : []),
+    ...(input.character_references ?? []).map(item => ({ ref:item.asset_ref, role:'人物参考 · ' + item.character_id })),
+    ...(plan?.video_references ?? []),
+    ...(input.reference_assets ?? []).map(item => ({ ref:item.asset_ref, role:'项目参考素材' })),
+    ...(plan?.production?.props ?? []).map(ref => ({ ref, role:'道具参考' })),
+    ...(plan?.task === 'video' && plan?.production?.first_frame_ref ? [{ ref:plan.production.first_frame_ref, role:'视频首帧' }] : []),
+  ].filter(item => item?.ref)
+  return [...new Map(refs.map(item => [item.ref + '|' + item.role,item])).values()]
+}
+function referenceSummaryHtml(plan,title='本次参考素材') {
+  const refs=planReferenceItems(plan)
+  if(!refs.length) return '<div class="prompt-reference-summary"><b>'+x(title)+'</b><p class="muted">本次没有额外图片，只使用结构化剧本、分镜和项目设置。</p></div>'
+  return '<div class="prompt-reference-summary"><b>'+x(title)+'</b><div class="preview-assets">'+refs.map(item =>
+    '<div><b>'+x(item.role)+'</b><small>'+x(item.ref)+'</small>'+(project.assets[item.ref]?.kind==='image'?picture(item.ref,item.role):'')+'</div>').join('')+'</div></div>'
+}
 function previewPanel(key) {
   if (taskPreview?.key !== key) return ''
-  const preview = taskPreview.data, plan = preview.plan, input = plan.input ?? {}
-  const refs = [
-    input.keyframe_ref && { ref:input.keyframe_ref, role:'严格首帧' },
-    ...(plan.production?.references ? Object.entries(plan.production.references).map(([role,ref]) => ({ ref, role:{ location:'场景', prop:'道具', layout:'俯视调度图' }[role] ?? role })) : []),
-    ...(input.character_references ?? []).map(item => ({ ref:item.asset_ref, role:'角色参考 · ' + item.character_id })),
-    ...(plan.video_references ?? []),
-    ...(input.reference_assets ?? []).map(item => ({ ref:item.asset_ref, role:'剧本/角色参考素材' })),
-  ].filter(item => item?.ref)
-  const uniqueRefs = [...new Map(refs.map(item => [item.ref + '|' + item.role,item])).values()]
-  return '<section class="task-preview-card"><div class="spread"><div><span class="eyebrow">GENERATION PREFLIGHT</span><h3>' + x((usageJobLabels[preview.task] ?? preview.task) + ' · 生成前检查') + '</h3></div><span class="tag">' + (preview.real_call ? '真实模型调用' : '当前模式') + '</span></div>' +
-    '<p class="muted">这里只显示会随生成请求发送的素材。最终自然语言提示词需要在下方“准备提示词”后查看和修改。</p>' +
+  const preview = taskPreview.data, plan = preview.plan
+  const uniqueRefs = planReferenceItems(plan)
+  const currentVisualRefs = new Map()
+  if (preview.task === 'storyboard') {
+    const board = cur('storyboard')
+    for (const shot of board?.data.shots ?? []) {
+      const binding = board.data.production?.[shot.shot_id] ?? {}
+      const add = (ref, role) => {
+        if (!ref) return
+        const entry = currentVisualRefs.get(ref) ?? { ref, role, shotIds:new Set() }
+        entry.shotIds.add(shot.shot_id)
+        currentVisualRefs.set(ref,entry)
+      }
+      add(binding.location,'已绑定场景主视角')
+      add(binding.layout,'已绑定技术俯视坐标图')
+      for (const ref of Object.values(binding.props ?? {})) add(ref,'已绑定道具参考')
+      if (binding.prop) add(binding.prop,'已绑定道具参考')
+    }
+  }
+  const currentVisuals = [...currentVisualRefs.values()].map(item => ({ ...item, shotIds:[...item.shotIds] }))
+  return '<section class="task-preview-card"><div class="spread"><div><span class="eyebrow">GENERATION PREFLIGHT</span><h3>' + x((usageJobLabels[preview.task] ?? preview.task) + ' · 生成前检查') + '</h3></div>' + button('关闭检查', () => { taskPreview = null }, 'small ghost') + '</div>' +
+    '<p class="muted">'+(preview.task==='storyboard'?'分镜脚本这一步只生成镜头结构、机位、动作和承接，使用剧本与人物参考；场景图、道具图属于分镜后的逐镜制作阶段。':preview.task==='layout_plan'?'本任务会把主视觉图片直接发送给视觉模型，读取实际画面中的门、柜台、纸箱、通道和遮挡关系后再生成结构布局。':'这里只显示会随生成请求发送的素材。最终自然语言提示词需要在下方“准备提示词”后查看和修改。')+'</p>' +
     (preview.estimate ? '<div class="cost-estimate"><b>费用预估</b><span>' + x(preview.estimate.mode === 'local' ? '本地模拟不产生模型费用' : (preview.estimate.low || preview.estimate.high ? '¥' + Number(preview.estimate.low).toFixed(2) + '–¥' + Number(preview.estimate.high).toFixed(2) : '费用单价未配置') + ' · ' + preview.estimate.note) + '</span></div>' : '') +
-    '<div class="preview-section"><h4>将使用的素材</h4>' + (uniqueRefs.length ?
+    '<div class="preview-section"><h4>本次发送给模型的素材</h4>' + (uniqueRefs.length ?
       '<div class="preview-assets">' + uniqueRefs.map(item => '<div><b>' + x(item.role) + '</b><small>' + x(item.ref) + '</small>' + (project.assets[item.ref]?.kind === 'image' ? picture(item.ref,item.role) : '') + '</div>').join('') + '</div>' :
       '<p class="muted">没有额外图片素材；本次只使用结构化剧本和项目设置。</p>') + '</div>' +
+    (currentVisuals.length ? '<div class="preview-section"><h4>当前项目已绑定，但分镜脚本步骤不发送</h4><p class="muted">这些素材用于分镜确认后的关键帧制作。这里列出是为了让你核对当前场景、道具和镜头对应关系。</p><div class="preview-assets">' +
+      currentVisuals.map(item => '<div><b>'+x(item.role)+'</b><small>'+x(item.ref)+' · '+x(item.shotIds.join('、'))+'</small>'+(project.assets[item.ref]?.kind==='image'?picture(item.ref,item.role):'')+'</div>').join('')+'</div></div>' : '') +
     (preview.skill ? '<div class="preview-section"><h4>工作方法</h4><p><b>' + x(preview.skill.id + ' @ ' + preview.skill.version) + '</b></p><p class="muted">' + x(preview.skill.adaptation) + '</p></div>' : '') +
     '</section>'
 }
@@ -412,38 +821,128 @@ function generatedPromptReport(key, task, predicate = () => true) {
   return '<details class="prompt-details"><summary>最近一次' + x(usageJobLabels[task] ?? task) + '实际发送给模型的提示词</summary>' +
     '<pre class="prompt-text">' + x(prompt) + '</pre></details>'
 }
-const taskPreviewKey = (task, args) => task + ':' + (args.language ?? 'source') + ':' + (args.shot_id ?? args.character_id ?? 'all')
-function promptTools(task, argsFor, media = '生图') {
-  return button('查看生成素材',el=>showTaskPreview(taskPreviewKey(task,argsFor(el)),task,argsFor(el)),'small ghost') +
-    button('准备'+media+'提示词',async el=>{
-      await job(task,{...argsFor(el),prompt_only:true})
-      flash(media+'提示词已准备，可在下方查看和修改')
-    },'small ghost')
+const taskPreviewKey = (task, args) => task + ':' + (args.language ?? 'source') + ':' + (args.shot_id ?? args.character_id ?? 'all') + ':' + (args.view_role ?? 'default') + ':' + (args.prop_id ?? 'default')
+const promptPlanId = (task, args) => 'prompt-plan-' + task + '-' + (args.language ?? 'source') + '-' + (args.shot_id ?? args.character_id ?? 'all') + '-' + (args.view_role ?? 'default') + '-' + (args.prop_id ?? 'default')
+function showInlineActionProgress(element, label, detail = '模型正在处理，完成后会自动更新页面。') {
+  document.querySelector('#inline-action-progress')?.remove()
+  const node = document.createElement('section')
+  node.id = 'inline-action-progress'
+  node.className = 'generation-progress inline-generation-progress'
+  node.setAttribute('role', 'status')
+  node.setAttribute('aria-live', 'polite')
+  node.innerHTML = '<div class="generation-progress-head"><div><b>' + x(label) + '</b><p>' + x(detail) + '</p></div><span data-generation-start="' + new Date().toISOString() + '">已提交</span></div><div class="generation-progress-track" role="progressbar" aria-label="任务处理中，暂无具体百分比"><span></span></div><small>模型未提供百分比，完成或失败后会自动收起。</small>'
+  const host = element.closest('.asset-secondary-actions') || element.closest('form') || element.parentElement
+  host.append(node)
+  updateGenerationClocks()
+}
+function clearInlineActionProgress() {
+  document.querySelector('#inline-action-progress')?.remove()
+}
+function preparePromptButton(task, argsFor, media = '生图', subjectOverride = '', options = {}) {
+  const subject = subjectOverride || promptTaskLabels[task] || media
+  return button(options.label || ('准备' + subject + '提示词'),async el=>{
+      const args = argsFor(el)
+      const previous = latestJob(task, j => j.plan.prompt_only && (j.plan.shot_id ?? null) === (args.shot_id ?? null) && (j.plan.character_id ?? null) === (args.character_id ?? null) && (j.plan.language ?? null) === (args.language ?? null) && (args.view_role == null || j.plan.input?.scene_view_role === args.view_role) && (args.prop_id == null || j.plan.input?.prop_id === args.prop_id))
+      if (previous?.state === 'awaiting_query' && !await confirmAction('上一次提示词请求结果未知。重新生成会提交新请求，可能重复计费。', {title:'重新准备提示词？',confirmLabel:'继续生成'})) return false
+      showInlineActionProgress(el, '正在准备' + subject + '提示词', '正在把当前剧本、分镜和素材整理成可执行的生图请求。')
+      try {
+        const result = await job(task,{...args,prompt_only:true,...(previous && ['succeeded','failed','superseded','awaiting_query'].includes(previous.state) ? {retry_of:previous.id} : {})})
+        if (result?.state === 'succeeded') {
+          openedPromptEditors.add(promptPlanId(task,args))
+          flash(subject+'提示词已准备，正在展开提示词编辑器')
+        }
+      } finally {
+        clearInlineActionProgress()
+      }
+    },options.className || 'small quiet')
+}
+function promptTools(task, argsFor, media = '生图', subjectOverride = '') {
+  const subject = subjectOverride || promptTaskLabels[task] || media
+  return button('检查' + subject + '输入',el=>showTaskPreview(taskPreviewKey(task,argsFor(el)),task,argsFor(el)),'small quiet') +
+    preparePromptButton(task,argsFor,media,subjectOverride)
 }
 function promptPlanEditor(task, args) {
-  const prepared = latestJob(task, job => job.plan.prompt_only && job.state === 'succeeded' &&
+  const newest = latestJob(task, job => job.plan.prompt_only &&
     (args.shot_id == null || job.plan.shot_id === args.shot_id) && (args.character_id == null || job.plan.character_id === args.character_id) &&
-    (args.language == null || job.plan.language === args.language))
+    (args.language == null || job.plan.language === args.language) && (args.view_role == null || job.plan.input?.scene_view_role === args.view_role) && (args.prop_id == null || job.plan.input?.prop_id === args.prop_id))
+  const prepared = latestJob(task, job => job.plan.prompt_only && ['succeeded','superseded'].includes(job.state) &&
+    (args.shot_id == null || job.plan.shot_id === args.shot_id) && (args.character_id == null || job.plan.character_id === args.character_id) &&
+    (args.language == null || job.plan.language === args.language) && (args.view_role == null || job.plan.input?.scene_view_role === args.view_role) && (args.prop_id == null || job.plan.input?.prop_id === args.prop_id))
   const result = prepared?.result?.response?.result
-  if (!result) return ''
+  if (!result) return newest && ['queued','running'].includes(newest.state) ? generationProgress(newest,promptTaskLabels[task] + '提示词正在准备') : newest && ['failed','awaiting_query','superseded'].includes(newest.state) ? '<p class="job-notice">提示词未准备完成：' + x(newest.error?.message ?? (newest.state === 'superseded' ? '制作内容已变化，请重新准备。' : '请查看任务与用量。')) + '</p>' : '<p class="muted">尚无提示词，可点击“准备生图提示词”。</p>'
+  const currentBoard = cur('storyboard')
+  const approvedBoard = project.artifacts[active(3)?.artifact_ref]
+  const referenceBoard = task === 'video' ? approvedBoard : currentBoard
+  const expectedCharacterIds = task === 'video'
+    ? (prepared.plan.input?.approved_shot?.character_ids ?? [])
+    : (prepared.plan.input?.characters ?? []).map(character => character.character_id)
+  const expectedRefs = Object.entries(referenceBoard?.data.references ?? {})
+    .filter(([character_id]) => expectedCharacterIds.includes(character_id))
+    .map(([character_id,asset_ref]) => ({character_id,asset_ref}))
+  const currentShot = referenceBoard?.data.shots.find(shot => shot.shot_id === prepared.plan.shot_id)
+  const preparedReferences = prepared.plan.production?.references ?? {}
+  const currentBinding = currentBoard?.data.production?.[prepared.plan.shot_id] ?? {}
+  const preparedPropRefs = [...(prepared.plan.production?.props ?? [])].sort()
+  const currentPropRefs = currentBoard ? boundPropReferences(prepared.plan.shot_id).sort() : []
+  const keyframeProductionChanged = ['keyframe','repaint'].includes(task) && (
+    (preparedReferences.location ?? '') !== (currentBinding.location ?? '') ||
+    (preparedReferences.layout ?? '') !== (currentBinding.layout ?? '') ||
+    JSON.stringify(preparedPropRefs) !== JSON.stringify(currentPropRefs) ||
+    (task === 'repaint' && (prepared.plan.production?.edit_base ?? '') !== (currentBoard?.data.keyframes?.[prepared.plan.shot_id] ?? ''))
+  )
+  const relevantShotChanged = ['prop_reference','location_reference'].includes(task)
+    ? JSON.stringify(prepared.plan.input?.shot ?? null) !== JSON.stringify(currentShot ?? null)
+    : ['keyframe','repaint'].includes(task)
+      ? JSON.stringify(prepared.plan.input?.shot ?? null) !== JSON.stringify(currentShot ?? null) || keyframeProductionChanged
+      : task === 'video'
+        ? prepared.plan.context?.board !== approvedBoard?.ref ||
+          JSON.stringify(prepared.plan.input?.approved_shot ?? null) !== JSON.stringify(currentShot ?? null) ||
+          (prepared.plan.input?.keyframe_ref ?? '') !== (referenceBoard?.data.keyframes?.[prepared.plan.shot_id] ?? '')
+      : prepared.plan.context?.board !== currentBoard?.ref
+  const sceneReferencesChanged = task === 'location_view' && (
+    (args.main_ref && args.main_ref !== preparedReferences.location) ||
+    ((args.top_ref ?? '') !== (preparedReferences.top ?? '')) ||
+    ((args.layout_ref ?? '') !== (preparedReferences.layout ?? ''))
+  )
+  const stale = (prepared.plan.context?.check2 && prepared.plan.context.check2 !== active(2)?.ref) ||
+    relevantShotChanged ||
+    sceneReferencesChanged ||
+    (args.task_request && prepared.plan.input?.task_request !== args.task_request) ||
+    JSON.stringify(prepared.plan.input?.character_references ?? []) !== JSON.stringify(expectedRefs)
+  const recovered = prepared.state === 'superseded' && !stale
+  const activeTaskJob = latestJob(task,job => !job.plan.prompt_only &&
+    (args.shot_id == null || job.plan.shot_id === args.shot_id) &&
+    (args.character_id == null || job.plan.character_id === args.character_id) &&
+    (args.view_role == null || job.plan.input?.scene_view_role === args.view_role) &&
+    (args.prop_id == null || job.plan.input?.prop_id === args.prop_id) &&
+    (args.language == null || job.plan.language === args.language))
+  const reusedGeneration = activeTaskJob && reusedJobIds.has(activeTaskJob.id) ? activeTaskJob : null
   const image = prepared.plan.agent === 'art'
-  const id = 'prompt-plan-' + task + '-' + (args.language ?? 'source') + '-' + (args.shot_id ?? args.character_id ?? 'all')
+  const id = promptPlanId(task,args)
+  const forceOpen = openedPromptEditors.delete(id)
   const natural = image
     ? [result.image_prompt, result.composition && '构图：' + result.composition, result.avoid?.length && '避免：' + result.avoid.join('，')].filter(Boolean).join('\n')
     : [result.video_prompt, result.avoid?.length && '避免：' + result.avoid.join('，')].filter(Boolean).join('\n')
-  return '<details class="prompt-editor" data-disclosure="'+x(id)+'"><summary>查看并修改最终'+x(image?'生图':'生视频')+'提示词 · '+x(prepared.id.slice(0,8))+'</summary>' +
-    '<p class="muted">修改文字后可直接生成。如果更换首帧、人物/场景/道具参考或生成模式，请先重新准备提示词，使结构参数与最新素材一致。</p>' +
+  const subject = args.subject || (task === 'location_view'
+    ? ({ entrance:'进门视角', reverse:'反向视角', left:'左侧视角', right:'右侧视角' }[args.view_role] ?? '场景新视角')
+    : promptTaskLabels[task] ?? (image ? '生图' : '生视频'))
+  return (newest?.id !== prepared.id && ['queued','running'].includes(newest?.state) ? generationProgress(newest,subject+'提示词正在准备') : '') + '<details class="prompt-editor"'+(forceOpen ? ' open' : '')+' data-disclosure="'+x(id)+'"><summary>'+x(subject)+' · 查看并修改提示词 · '+x(prepared.id.slice(0,8))+(stale ? ' · 需更新' : recovered ? ' · 已恢复最近返回版本' : '')+'</summary>' +
+    (recovered ? '<p class="muted">已直接填入任务 '+x(prepared.id.slice(0,8))+' 返回的提示词，不会重新调用模型。</p>' : '') +
+    (reusedGeneration ? '<p class="job-notice">本次操作复用了已有任务 '+x(reusedGeneration.id.slice(0,8))+'，没有新增百炼申请。</p>' : '') +
+    (stale ? '<p class="job-notice">提示词已过期。请点击当前区块上方的“更新'+x(subject)+'提示词”；只有确认旧提示词仍适用时，才使用下方“仍按当前提示词生成”。</p>' : '<p class="muted">修改文字后可直接生成。如果更换首帧、人物/场景/道具参考或生成模式，请先重新准备提示词，使结构参数与最新素材一致。</p>') +
+    referenceSummaryHtml(prepared.plan,task==='keyframe'?'关键帧生成参考 · 人物、场景、道具':'本次参考素材') +
     form(id,
       label('实际发送给模型的自然语言',area('prompt',natural,'prompt-input')) +
-      row(button('使用修改后的提示词生成',el=>{
+      row(button(stale ? '仍按当前' + subject + '提示词生成' : '按' + subject + '提示词生成',el=>{
         const values=getForm(el)
         const next=structuredClone(result)
+        const editedPrompt = String(values.get('prompt')).trim()
+        if (!editedPrompt) throw new Error('请先填写生图或视频提示词')
         if (image) {
-          next.image_prompt=String(values.get('prompt')).trim()
-          next.composition=''
-        } else next.video_prompt=String(values.get('prompt')).trim()
+          next.image_prompt=editedPrompt
+          next.composition='遵循上述提示词中的构图要求'
+        } else next.video_prompt=editedPrompt
         next.avoid=[]
-        if (image) next.continuity_checks=[]
         const preparedArgs={
           ...args,
           ...(prepared.plan.shot_id ? {shot_id:prepared.plan.shot_id} : {}),
@@ -490,7 +989,10 @@ function agentAdvice(targetRefs = []) {
     '<p class="muted">Agent 建议不会改动确认记录、镜头选版或流程状态。</p>' + show(job.result.response, '查看结构化建议'))
 }
 function generation(task, args, title, previous) {
-  return button(title, () => job(task, previous ? { ...args, retry_of:previous.id } : args), previous ? 'ghost small' : 'small')
+  return button(title, async () => {
+    if (previous?.state === 'awaiting_query' && !await confirmAction('上次请求已中断，结果和费用未知。重新生成会提交新请求，可能重复计费。', { title:'重新生成？', confirmLabel:'继续生成' })) return false
+    return job(task, previous ? { ...args, retry_of:previous.id } : args)
+  }, previous ? 'ghost small' : 'small')
 }
 function jsonEditor(id, field, data, text, fn) {
   return form(id, label(text, area(field, JSON.stringify(data,null,2),'json')) +
@@ -511,18 +1013,62 @@ function storyPage() {
   const writerJob = latestJob('writer')
   const boardJob = latestJob('storyboard')
   const shotLanguagePattern = /(镜头|景别|机位|运镜|特写|中景|近景|全景|俯拍|仰拍|推镜|拉镜|摇镜|切镜)/
-  const editor = director && cur('brief') ? card('<h2>主角草稿</h2>' + form('character-cards',
+  const dispatch = project.brief_dispatch?.brief_ref === cur('brief')?.ref ? project.brief_dispatch : null
+  const characterVersions = Object.values(project.artifacts).filter(item => item.type === 'characters' && item.upstream === cur('brief')?.ref).reverse()
+  const producerJob = latestJob('producer', j => j.plan.context?.brief === cur('brief')?.ref)
+  const producerSuggestion = latestJob('producer', j => j.state === 'succeeded' && j.config?.adapter === 'dashscope' && j.plan.context?.brief === cur('brief')?.ref && j.result?.data?.proposed_characters?.length === 2)
+  const invalidCharacterName = name => /^(?:主角|角色|人物|女主|男主|person|character)[\s_\-]*[一二两123１２]+$/i.test(String(name ?? '').trim()) || /(?:女性|男性|女人|男人|女孩|男孩|女士|先生)$/.test(String(name ?? '').trim())
+  const suggestionNeedsNames = producerSuggestion?.result.data.proposed_characters.some(c => invalidCharacterName(c.name))
+  const applyCharacters = async (data, description) => {
+    if (!await confirmAction('将' + description + '保存为新的角色版本。当前已保存的版本会保留；角色编辑框中未保存的修改会被替换。' + (idea ? '已有创意可能依据旧角色，请检查并按需重新生成。' : '') + '继续吗？')) return false
+    await write('characters', { data })
+    const form = document.getElementById('character-cards')
+    if (form) clearFormDraft(form)
+    flash('角色已恢复或采用：' + data.map(c => c.name).join('、') + '。')
+    requestAnimationFrame(() => document.getElementById('character-editor-heading')?.scrollIntoView({ behavior:'smooth', block:'start' }))
+  }
+  const dispatchLabels = { director:'导演 Agent 正在安排任务', producer:'制片 Agent 正在准备角色', characters:'正在保存角色草稿', creative:'创意 Agent 正在生成方向', review:'角色和创意已准备好' }
+  const dispatchStatus = dispatch ? card('<h2>Brief 自动派工</h2><p class="text">' + x(dispatch.status === 'running' ? (dispatchLabels[dispatch.step] ?? '处理中') : dispatch.status === 'completed' ? (idea ? '角色草稿和创意方向已生成，请编导检查后提交运营选择。' : '此前派工已结束，但当前没有可用的创意草稿。请查看任务与用量，确认是否有结果未知的请求。') : '自动派工暂停：' + (dispatch.error ?? '请查看任务状态。')) + '</p>' +
+    (dispatch.status === 'failed' && director ? button('重试失败步骤', async () => { if (runtime.mode === 'dashscope' && !await confirmAction('重试可能产生模型费用。确认继续吗？')) return false; await write('brief-dispatch', { auto_dispatch:true, retry:true }) }, 'small') : '') +
+    (['failed','awaiting_query'].includes(dispatch.status) || (dispatch.status === 'completed' && !idea) ? button('查看任务与用量', () => switchTab('jobs'), 'small') : '')) : ''
+  const startDispatch = async () => {
+    if (runtime.mode === 'dashscope' && !await confirmAction('将调用导演、制片和创意模型，可能产生费用。确认开始吗？')) return false
+    await write('brief-dispatch', { auto_dispatch:true })
+    flash('导演 Agent 已开始安排任务。')
+  }
+  const editor = director && cur('brief') ? card('<h2 id="character-editor-heading">主角草稿</h2><p class="muted">制片 Agent 可根据已提交的 Brief 准备角色，创意 Agent 再生成候选方向。你可以检查并修改。</p>' +
+    (cards?.data?.some(c => invalidCharacterName(c.name)) ? '<p class="job-notice">当前角色的姓名包含身份描述，请填写具体姓名并保存，或重新生成角色建议。</p>' : '') +
+    (['queued','running'].includes(producerJob?.state) ? '<p class="job-notice">角色建议正在生成，完成后会出现在下方；你仍可查看和恢复历史角色。</p>' : producerJob?.state === 'awaiting_query' ? '<p class="job-notice">上一次角色生成连接中断，结果未知。请先到“任务与用量”查看记录；如决定重新生成，可能重复计费。</p>' + button('查看任务与用量', () => switchTab('jobs'), 'small') : producerJob?.state === 'failed' ? '<p class="job-notice">上一次角色生成失败：' + x(producerJob.error?.message ?? '请查看任务记录。') + '</p>' : '') +
+    (cards?.generation_source === 'assistant_draft' ? '<p class="job-notice">以下人物姓名与设定由助手根据当前 Brief 提议，等待你检查；制片模型的请求结果未知。</p>' : '') +
+    (runtime.mode === 'mock' ? '<p class="job-notice">当前工作台处于模拟模式，仅支持既有案例的模拟生成。新 Brief 需要真实文字模型才能生成创意。</p>' : '') +
+    (!dispatch && !cards && !idea ? row(button('开始导演派工', startDispatch, 'primary')) : '') +
+    '<details' + (cards ? ' open' : '') + '><summary>' + (cards ? '查看和修改角色草稿' : '手动填写角色（可选）') + '</summary>' + form('character-cards',
     '<div class="grid">' + [0,1].map(index => {
       const c = cards?.data[index] || {}
       return '<div class="list-item"><h3>主角 ' + (index+1) + '</h3>' +
         label('姓名', input('name'+index,c.name)) + label('外观和关系', input('description'+index,c.description)) +
         label('动机', input('goal'+index,c.goal)) + '</div>'
-    }).join('') + '</div>' + row(button('保存角色草稿', el => {
+    }).join('') + '</div>' + row(button('保存角色草稿', async el => {
       const f = getForm(el)
-      return write('characters',{data:[0,1].map(i => ({ character_id:cards?.data[i]?.character_id || 'person_'+(i+1), name:f.get('name'+i), description:f.get('description'+i), goal:f.get('goal'+i) }))})
-    }) + button('载入案例角色', async () => write('characters', { data:(await api('/api/sample')).characters }), 'ghost') +
-      button('采用制片角色建议', () => write('characters',{data:latestJob('producer', j => j.state === 'succeeded').result.data.proposed_characters}), 'ghost',
-        !latestJob('producer', j => j.state === 'succeeded'))))) : ''
+      const saved = await write('characters',{data:[0,1].map(i => ({ character_id:cards?.data[i]?.character_id || 'person_'+(i+1), name:f.get('name'+i), description:f.get('description'+i), goal:f.get('goal'+i) }))})
+      flash('角色草稿已保存（' + saved.ref + '）')
+    }) + button('重新生成角色建议', async () => {
+      if (['queued','running'].includes(producerJob?.state)) throw new Error('角色生成正在进行，请先查看任务状态。')
+      if (producerJob?.state === 'awaiting_query' && !await confirmAction('上一次制片模型请求断线，结果和费用未知。重新生成会发送新请求，可能重复计费。确认继续吗？')) return false
+      const args = { use_submitted_brief:true, ...(producerJob && ['succeeded','failed','superseded','awaiting_query'].includes(producerJob.state) ? { retry_of:producerJob.id } : {}) }
+      const result = await job('producer', args)
+      if (result?.state === 'succeeded') flash('角色建议已生成，请查看后选择是否采用。')
+    }, 'ghost'))) + '</details>' +
+    (producerSuggestion ? '<details><summary>查看模型生成的角色建议</summary><p class="muted">基于当前已提交的 Brief，采用前不会改动当前角色。</p>' +
+      (suggestionNeedsNames ? '<p class="job-notice">这次建议缺少具体姓名，请重新生成；也可以直接修改上方姓名并保存。</p>' : '') +
+      producerSuggestion.result.data.proposed_characters.map(c => '<div class="list-item"><b>' + x(c.name) + '</b><p>' + x(c.description) + '</p><p>' + x(c.goal) + '</p></div>').join('') +
+      button('采用这组角色建议', () => applyCharacters(producerSuggestion.result.data.proposed_characters, '模型建议'), 'small', suggestionNeedsNames) + '</details>' : '') +
+    '<details><summary>选择案例角色</summary><p class="muted">案例是示例素材，并非根据当前 Brief 生成；请先查看再决定是否采用。</p>' +
+      form('character-example', label('案例', select('example', [option('', '请选择案例'), option('station', '旧车站案例：阿哲、小林（两名男性）')])) +
+      button('应用所选案例', async el => { if (getForm(el).get('example') !== 'station') throw new Error('请先选择案例'); return applyCharacters((await api('/api/sample')).characters, '所选案例') }, 'small')) + '</details>' +
+    (characterVersions.length ? '<details><summary>角色历史版本 · ' + characterVersions.length + '</summary><p class="muted">选择之前的版本恢复，恢复会新建一个版本，不会删除原记录。</p>' +
+      characterVersions.map(item => '<div class="list-item"><b>' + x(item.ref) + (item.ref === cards?.ref ? ' · 当前版本' : '') + '</b><p>' + x(item.data.map(c => c.name).join('、')) + '</p><small>' + x(new Date(item.at).toLocaleString('zh-CN')) + (item.generation_source === 'assistant_draft' ? ' · 助手建议' : '') + '</small><details><summary>查看人物设定</summary>' + item.data.map(c => '<p><b>' + x(c.name) + '</b>：' + x(c.description) + '；动机：' + x(c.goal) + '</p>').join('') + '</details>' +
+        (item.ref !== cards?.ref ? button('恢复此版本', () => applyCharacters(item.data, item.ref), 'small') : '') + '</div>').join('') + '</details>' : '')) : ''
   const chosen = active(1) && active(1).artifact_ref === idea?.ref ? active(1).candidate : null
   const conceptCard = (c, index) => '<div class="list-item concept-card"><div class="spread"><h3>' + x(c.title) + '</h3>' + (chosen === c.concept_key ? tag('已选方向') : '') + '</div>' +
     (shotLanguagePattern.test([c.hook,c.conflict,c.turn,c.ending].join(' ')) ? '<p class="job-notice">这个创意包含景别或镜头语言。建议在这里改回剧情描述，镜头安排留到分镜脚本。</p>' : '') +
@@ -535,19 +1081,20 @@ function storyPage() {
   const conceptList = idea?.data.concepts.map((c,i) => ({c,i})) ?? []
   const chosenItem = conceptList.find(({c}) => c.concept_key === chosen)
   const concepts = chosenItem ? conceptCard(chosenItem.c,chosenItem.i) + '<details><summary>查看其他创意方向</summary><div class="grid">' + conceptList.filter(({c}) => c.concept_key !== chosen).map(({c,i}) => conceptCard(c,i)).join('') + '</div></details>' : '<div class="grid">' + conceptList.map(({c,i}) => conceptCard(c,i)).join('') + '</div>'
-  const choice = card(statusHeading('创意方向', idea) + version(idea) + note(idea) + (idea ? '<p class="muted">' + (chosen ? '已选方向如下；其他方案仍可展开查看。' : ops && idea.status === 'pending_review' ? '比较以下方向，选定一个；不满意可以写意见退回。' : '先检查和修改内容，再提交运营选择。') + '</p>' + concepts : '<p class="muted">等待编导生成创意候选。</p>') +
-    (director && cards ? row(generation('creative',{},creativeJob?.state === 'failed' ? '重试创意策划' : '生成创意方向',
-      idea?.status === 'returned' || creativeJob?.state === 'failed' ? creativeJob : undefined) +
+  const choice = card(statusHeading('创意方向', idea) + version(idea) + note(idea) + (['queued','running'].includes(creativeJob?.state) ? generationProgress(creativeJob, '正在生成创意方向') : creativeJob?.state === 'awaiting_query' ? '<p class="job-notice">创意任务连接中断，结果未知，请到任务与用量查看，避免重复提交。</p>' : creativeJob?.state === 'failed' ? '<p class="job-notice">创意生成失败：' + x(creativeJob.error?.message ?? '请查看任务记录。') + '</p>' : '') + (idea ? '<p class="muted">' + (chosen ? '已选方向如下；其他方案仍可展开查看。' : ops && idea.status === 'pending_review' ? '比较以下方向，选定一个；不满意可以写意见退回。' : '先检查和修改内容，再提交运营选择。') + '</p>' + concepts : '<p class="muted">等待编导生成创意候选。</p>') +
+    (director && cards ? row(['queued','running'].includes(creativeJob?.state) ? button('生成创意方向', () => {}, 'small', true) : generation('creative',{},['failed','awaiting_query'].includes(creativeJob?.state) ? '重新生成创意' : '生成创意方向',
+      idea?.status === 'returned' || ['failed','awaiting_query'].includes(creativeJob?.state) ? creativeJob : undefined) +
       (idea?.status === 'draft' ? button('提交运营选择',() => submit(idea),'primary') : '')) : '') +
     (ops && idea?.status === 'pending_review' ? returnBox(1,idea) : '') + history('concept'))
   const story = card(statusHeading('完整剧情剧本',script) + version(script) + note(script) +
+    (['queued','running'].includes(writerJob?.state) ? generationProgress(writerJob, '正在生成剧情剧本') : writerJob?.state === 'awaiting_query' ? '<p class="job-notice">剧情剧本生成中断，结果未知。重新生成可能重复计费，请先查看任务记录。</p>' : writerJob?.state === 'failed' ? '<p class="job-notice">剧情剧本生成失败：' + x(writerJob.error?.message ?? '请查看任务记录。') + '</p>' : '') +
     '<p class="job-notice">这一步只确认剧情：场景、人物动作、情绪和对白。景别、机位、运镜、镜头时长与承接属于下一步“分镜脚本”。</p>' +
     (script?.data.beats.some(beat => shotLanguagePattern.test(String(beat.scene ?? '') + ' ' + String(beat.action ?? ''))) ? '<p class="job-notice">当前版本包含历史镜头语言。已确认内容不会自动改写；如需规范，请修改剧情剧本并保存新版本，系统会阻止继续提交含镜头语言的剧情。</p>' : '') +
     (script ? '<h3>' + x(script.data.title) + '</h3><p>' + x(script.data.logline) + '</p><div class="list">' +
       script.data.beats.map(beat => '<div class="list-item"><b>' + x(beat.beat_id + ' · ' + beat.scene) + '</b><p>' + x(beat.action) + '</p>' +
         beat.dialogue.map(line => '<p class="muted">' + x((script.data.characters.find(c => c.character_id === line.speaker_id)?.name ?? line.speaker_id) + ' · ' + line.text) + '</p>').join('') + '</div>').join('') + '</div>' : '<p class="muted">运营选定创意后开放剧本。</p>') +
-    (director && active(1) ? row(generation('writer',{},script?.status === 'returned' ? '按意见重写剧情剧本' : writerJob?.state === 'failed' ? '重试编剧' : '生成完整剧情剧本',
-      writerJob?.state === 'failed' ? writerJob : undefined) +
+    (director && active(1) ? row((['queued','running'].includes(writerJob?.state) ? button('剧情剧本生成中…',()=>{},'small',true) : generation('writer',{},script?.status === 'returned' ? '按意见重写剧情剧本' : ['failed','awaiting_query'].includes(writerJob?.state) ? '重新生成剧情剧本' : '生成完整剧情剧本',
+      ['failed','awaiting_query'].includes(writerJob?.state) ? writerJob : undefined)) +
       (script?.status === 'draft' ? button('提交剧情剧本确认',() => submit(script),'primary') : '')) : '') +
     (director && script && active(1) ? '<details><summary>修改完整剧情剧本</summary><p>这里修改剧情段落和对白，不填写景别、机位或镜头时长。保存后生成新版本' + (active(2) ? '，已确认的剧情和分镜需要重新确认。' : '，提交后由运营确认。') + '</p>' + form('script-edit',
       label('标题',input('title',script.data.title)) + label('一句话简介',area('logline',script.data.logline)) +
@@ -556,15 +1103,17 @@ function storyPage() {
       button('保存剧情剧本修改',el => {const f=getForm(el); return save('script',{...script.data,title:String(f.get('title')).trim(),logline:String(f.get('logline')).trim(),hook:String(f.get('hook')).trim(),conflict:String(f.get('conflict')).trim(),turn:String(f.get('turn')).trim(),ending:String(f.get('ending')).trim(),beats:script.data.beats.map((beat,i) => ({...beat,scene:String(f.get('scene'+i)).trim(),action:String(f.get('action'+i)).trim(),dialogue:beat.dialogue.map((line,j) => ({...line,speaker_id:String(f.get('speaker'+i+'_'+j)),text:String(f.get('line'+i+'_'+j)).trim()}))}))},{rework:active(2) ? 'story' : undefined})},'small')) + '</details>' : '') +
     (ops && script?.status === 'pending_review' ? row(approve(2,script)) + returnBox(2,script) : '') + history('script'))
   const conversion = active(2) ? card('<div class="spread"><div><span class="eyebrow">STORY TO SHOT SCRIPT</span><h2>分镜脚本</h2></div>' + tag(board ? board.status : '待转换') + '</div>' +
-    '<p class="muted">完整剧情剧本已经确认。下一步由编导把场景、动作和对白转换为可拍摄的镜头：补充景别、机位、起始画面、结束画面、镜头时长和前后承接。</p>' +
+    (board && board.upstream === active(2).ref && !['queued','running'].includes(boardJob?.state) ? '<div class="completion-notice"><b>✓ 分镜脚本已生成</b><span>已根据当前确认的剧本生成 ' + x(board.data.shots.length) + ' 个镜头。接下来请打开分镜脚本检查镜头，再前往素材页准备参考图。</span></div>' : '<p class="muted">完整剧情剧本已经确认。下一步由编导把场景、动作和对白转换为可拍摄的镜头：补充景别、机位、起始画面、结束画面、镜头时长和前后承接。</p>') +
+    (board && board.upstream !== active(2).ref ? '<p class="job-notice">以下分镜基于上一版剧本，新确认的剧本尚未转换。请重新转换；旧版分镜会保留在历史记录中。</p>' : '') +
+    (['queued','running'].includes(boardJob?.state) ? generationProgress(boardJob, '正在转换分镜脚本') : boardJob?.state === 'awaiting_query' ? '<p class="job-notice">上次分镜生成中断，结果未知；重新生成可能重复计费。</p>' : boardJob?.state === 'failed' ? '<p class="job-notice">分镜转换失败：' + x(boardJob.error?.message ?? '请查看任务记录。') + '</p>' : '') +
     (board ? '<div class="storyboard-script-summary"><p><b>' + x(board.ref) + '</b> · ' + x(board.data.shots.length + ' 个镜头 · ' + board.data.total_duration_ms/1000 + ' 秒') + '</p>' +
       '<div class="storyboard-script-shots">' + board.data.shots.map(shot=>'<div><b>'+x(shot.shot_id)+'</b><span>'+x(shot.framing+' · '+shot.duration_ms/1000+' 秒')+'</span><small>'+x(shot.action)+'</small></div>').join('')+'</div>' +
-      row(button('打开分镜脚本',()=>switchTab('shots'),'small primary')) : '<p class="job-notice">剧情剧本确认后才会开放转换。转换会生成独立的分镜脚本版本，不会改写已确认的剧情。</p>' +
+      row(button('打开分镜脚本',()=>switchTab('shots'),'small primary') + (board.upstream === active(2).ref ? button('前往素材准备',()=>switchTab('assets'),'small ghost') : '') + (director && board.upstream !== active(2).ref ? (['queued','running'].includes(boardJob?.state) ? button('分镜转换中…',()=>{},'small',true) : generation('storyboard',{},'根据新版剧本重新转换',['failed','awaiting_query'].includes(boardJob?.state) ? boardJob : undefined)) : '')) : '<p class="job-notice">剧情剧本确认后才会开放转换。转换会生成独立的分镜脚本版本，不会改写已确认的剧情。</p>' +
       (director ? row(button(boardJob?.state === 'failed' ? '重新转换分镜脚本' : '转换为分镜脚本',async()=>{await job('storyboard');switchTab('shots')},'primary')) : '<p class="muted">等待编导转换分镜脚本。</p>')) + '</div>') : ''
-  return editor + choice + story + conversion
+  return dispatchStatus + editor + choice + story + conversion
 }
 const shotFieldLabels = {
-  purpose:'剧情目的', scene:'场景', framing:'景别与构图', camera:'机位与运镜', start_state:'起始画面',
+  purpose:'剧情目的', scene:'场景', scene_group_id:'场景组 ID', framing:'景别与构图', camera:'机位与运镜', start_state:'起始画面',
   action:'动作', end_state:'结束画面', continuity:'镜间承接', duration_ms:'时长（秒）', location:'场景参考', prop:'道具参考', wardrobe:'服装版本',
 }
 const issueLabels = {
@@ -585,7 +1134,7 @@ function shotEditor(board, shot, candidates) {
     form('shot-edit-' + shot.shot_id, '<div class="grid">' + fields.map(key =>
       label(shotFieldLabels[key], key === 'duration_ms'
         ? '<input name="duration_ms" type="number" min="0.001" step="0.001" value="' + x(shot[key] / 1000) + '">'
-        : area(key, shot[key]))).join('') + '</div>' +
+        : key === 'scene_group_id' ? input(key, shot[key]) : area(key, shot[key]))).join('') + '</div>' +
       (observations.length ? label('关联问题', select('observation_id', [option('','请选择'), ...observations])) : '') +
       row(button('保存此镜修改', async el => {
         const values = getForm(el)
@@ -607,7 +1156,7 @@ function shotFieldValue(key, value) {
   return value ?? '未设置'
 }
 const arrangementFields = [
-  ['purpose','剧情作用'],['scene','场景'],['framing','景别与构图'],['camera','机位与运镜'],
+  ['purpose','剧情作用'],['scene','场景'],['scene_group_id','场景组 ID'],['framing','景别与构图'],['camera','机位与运镜'],
   ['start_state','起始画面'],['action','核心动作'],['end_state','结束画面'],['continuity','与相邻镜头的承接'],
 ]
 const arrangementKeyframeFields = new Set(['scene','framing','start_state'])
@@ -633,7 +1182,9 @@ function shotArrangementCard(shot, index, script, board) {
     '<div class="shot-card-meta"><span>关键帧：' + x(keyframe || '待补') + '</span><span>出场：' + x(script.characters.filter(person => shot.character_ids?.includes(person.character_id)).map(person => person.name).join('、') || '无人物入画') + '</span><span data-shot-lines>' + (lines.length ? lines.length + ' 句对白' : '无对白') + '</span></div>' +
     '<details data-disclosure="arrange-' + x(shot.shot_id) + '"><summary>编辑镜头内容、人物与剧本段落</summary>' +
       '<div class="shot-field-grid">' + arrangementFields.map(([field, labelText], fieldIndex, values) =>
-        label(labelText, area('shot_' + shot.shot_id + '_' + field, shot[field] ?? '', 'shot-field' + (fieldIndex === values.length - 1 ? ' shot-field-wide' : '')).replace('<textarea ', '<textarea data-field="' + field + '" '))).join('') +
+        label(labelText, field === 'scene_group_id'
+          ? '<input data-field="scene_group_id" name="shot_' + x(shot.shot_id) + '_scene_group_id" value="' + x(shot[field] ?? '') + '">'
+          : area('shot_' + shot.shot_id + '_' + field, shot[field] ?? '', 'shot-field' + (fieldIndex === values.length - 1 ? ' shot-field-wide' : '')).replace('<textarea ', '<textarea data-field="' + field + '" '))).join('') +
         label('时长（秒）','<input data-field="duration_ms" name="shot_' + x(shot.shot_id) + '_duration_ms" type="number" min="0.001" step="0.1" value="' + x(shot.duration_ms / 1000) + '">') +
       '</div>' +
       '<div class="shot-choice-groups"><fieldset><legend>出场人物（最多两位）</legend><div class="row">' + people + '</div></fieldset>' +
@@ -654,6 +1205,7 @@ function manualStoryboardDraft(script) {
       purpose: beat.emotion || '推进当前剧情',
       character_ids: [...new Set(beat.dialogue.map(line => line.speaker_id))],
       scene: beat.scene,
+      scene_group_id: stableSceneGroupId(sceneGroupName(beat.scene) || beat.beat_id),
       framing: '中景',
       camera: '固定机位，9:16 竖屏',
       start_state: beat.action,
@@ -667,7 +1219,7 @@ function manualStoryboardDraft(script) {
   }
 }
 function shotArrangement(board, script) {
-  const shots = board.data.shots
+  const shots = board.data.shots.map(shot => ({ scene_group_id:sceneGroupForShot(shot), ...shot }))
   return '<details class="shot-arrangement" data-disclosure="shot-arrangement"><summary><span>编排分镜 · ' + shots.length + ' 个镜头 · ' + (board.data.total_duration_ms / 1000) + ' 秒</span><small>新增、删除、排序和修改镜头内容</small></summary>' +
     '<form id="shot-arrangement-form" class="shot-arrangement-form" data-board-ref="' + x(board.ref) + '">' +
       '<textarea hidden name="snapshot" data-shot-snapshot>' + x(JSON.stringify(shots)) + '</textarea>' +
@@ -696,15 +1248,19 @@ function wardrobeControls(board, shot, characters) {
         (current.source ? '<small>' + x('来源《' + current.source.episode_title + '》 · ' + current.source.version) + '</small>' : '') : '') +
       (is('director') ? form('wardrobe-' + shot.shot_id + '-' + id,
         (versions.length ? label('服装版本', select('version', [option('', '请选择'), ...versions.map(v => option(v.ref, v.ref + ' · ' + v.description, current?.ref === v.ref))])) +
-          button('应用到此镜', el => {
+          button('应用到此镜', async el => {
             const version = getForm(el).get('version')
             if (!version) throw new Error('请选择服装版本')
-            return write(path + '/edit', { board_ref: board.ref, changes: { wardrobe: { [id]: version } } })
+            await write(path + '/edit', { board_ref: board.ref, changes: { wardrobe: { [id]: version } } })
+            flash('已为 '+shot.shot_id+' 应用 '+person.name+' 服装：'+version)
           },'small') : '') +
         label('新服装描述', area('description', current?.description ?? '')) +
-        button('另存服装版本并应用到此镜', el => write(path + '/wardrobe', {
-          board_ref: board.ref, character_id: id, description: getForm(el).get('description'),
-        }), 'small')) : '') + '</details>'
+        button('另存服装版本并应用到此镜', async el => {
+          const result=await write(path + '/wardrobe', {
+            board_ref: board.ref, character_id: id, description: getForm(el).get('description'),
+          })
+          flash('已保存并应用 '+person.name+' 新服装：'+(result?.ref ?? '完成'))
+        }, 'small')) : '') + '</details>'
   }).join('')
 }
 function candidateIssues(asset) {
@@ -733,81 +1289,388 @@ function candidateIssues(asset) {
   return marks || editor ? '<details data-disclosure="issues-' + x(asset.ref) + '"><summary>问题标注' +
     (marks ? ' · ' + asset.observations.length : '') + '</summary>' + (marks ? '<ul class="shot-issues">' + marks + '</ul>' : '') + editor + '</details>' : ''
 }
+function characterReferenceState(characterId) {
+  const job = latestJob('reference', j => !j.plan.prompt_only && j.plan.character_id === characterId)
+  const images = Object.values(project.assets).filter(a => a.kind === 'image' && a.job_id && project.jobs[a.job_id]?.plan.task === 'reference' && project.jobs[a.job_id]?.plan.character_id === characterId)
+  let status = ''
+  if (['queued','running'].includes(job?.state)) status = generationProgress(job, '人物参考图生成中')
+  else if (job?.state === 'awaiting_query') status = '<p class="job-notice">上次生图连接中断，结果未知，请在任务与用量核对原任务。</p>'
+  else if (job?.state === 'failed') status = '<p class="job-notice">人物参考图生成失败：' + x(job.error?.message ?? '请查看任务记录。') + '</p>'
+  else if (job?.state === 'superseded') status = '<p class="job-notice">生成期间项目内容发生变化，本次图片为历史结果，请检查后再选用。</p>'
+  else if (job?.state === 'succeeded') status = job.config?.adapter === 'mock'
+    ? '<p class="job-notice">⚠ 已生成模拟占位图。它只用于流程测试，不作为真实人物参考或成片质量依据；真实素材需在百炼模式重新生成。</p>'
+    : '<p class="reference-complete">✓ 人物参考图已生成，请查看候选并选择版本。</p>'
+  return status + (images.length ? '<div class="reference-candidates"><b>已生成的候选图</b><div>' + images.map((a,i) => '<figure>' + picture(a.ref, '候选图片 ' + (i+1)) + '<figcaption>候选图片 ' + (i+1) + (assetIsMock(a) ? ' · 模拟占位图' : '') + (project.jobs[a.job_id]?.state === 'superseded' ? ' · 历史结果' : '') + '</figcaption></figure>').join('') + '</div></div>' : '')
+}
+function updateCharacterReferences() {
+  if (view !== 'project' || tab !== 'assets') return
+  for (const node of root.querySelectorAll('[data-character-result]')) {
+    const characterId = node.dataset.characterResult
+    const html = characterReferenceState(characterId)
+    if (node.innerHTML !== html) node.innerHTML = html
+    const picker = node.closest('[data-character-card]')?.querySelector('select[name="asset"]')
+    if (!picker) continue
+    const known = new Set([...picker.options].map(option => option.value))
+    const images = Object.values(project.assets).filter(a => a.kind === 'image' && a.job_id && project.jobs[a.job_id]?.plan.task === 'reference' && project.jobs[a.job_id]?.plan.character_id === characterId)
+    for (const [index, asset] of images.entries()) if (!known.has(asset.ref)) picker.add(new Option((assetIsMock(asset) ? '模拟占位图 · ' : '') + '候选图片 ' + (index+1) + ' · ' + asset.ref, asset.ref))
+  }
+  updateGenerationClocks()
+}
 function assetsPage() {
   const board = cur('storyboard'), script = project.artifacts[active(2)?.artifact_ref], director = is('director')
   if (!board || !script) return card('<h2>素材</h2><p class="muted">确认剧情剧本并转换成分镜脚本后，在这里制作和选择人物、场景、道具与调度图。</p>' + button(!script ? '去确认剧情剧本' : '去转换分镜脚本',() => switchTab(!script ? 'story' : 'shots'),'small'))
+  if (!['characters','scenes','props'].includes(assetTab)) assetTab = 'characters'
   const images = Object.values(project.assets).filter(a => a.kind === 'image' && a.purpose === 'reference')
-  const pick = (name, current, items) => imagePicker(name,current,items)
+  const pick = (name, current, items, preferredRef = '') => imagePicker(name,current,items,preferredRef)
   const roles = script.data.characters.map(person => {
-    const current = board.data.references?.[person.character_id], previous = latestJob('reference',j=>j.plan.character_id === person.character_id)
+    const current = board.data.references?.[person.character_id]
+    const previous = latestJob('reference', j => !j.plan.prompt_only && j.plan.character_id === person.character_id)
+    const promptAttempt = latestJob('reference', j => j.plan.prompt_only && j.plan.character_id === person.character_id)
     const candidates = Object.values(project.assets).filter(a => a.kind === 'image' && (
       a.ref === current ||
       (a.job_id && project.jobs[a.job_id]?.plan.task === 'reference' && project.jobs[a.job_id]?.plan.character_id === person.character_id) ||
       (a.reuse?.kind === 'character' && a.reuse.character_id === person.character_id)
     ))
-    return '<div class="list-item"><h3>' + x(person.name) + '</h3><p>' + x(person.description) + '</p>' + (current ? picture(current,person.name) : '<p>尚未选择人物参考图</p>') +
-      (director ? form('asset-person-' + person.character_id, row(generation('reference',{character_id:person.character_id},'生成人物参考',previous && ['succeeded','failed'].includes(previous.state) ? previous : undefined)) +
-        promptTools('reference',()=>({character_id:person.character_id}),'生图') +
-        label('人物参考',pick('asset',current,candidates)) + button('保存人物选版',el=>write('characters/'+encoded(person.character_id)+'/reference',{board_ref:board.ref,ref:getForm(el).get('asset')}),'small') +
-        label('上传人物参考','<input type="file" name="image" accept="image/png,image/jpeg,image/webp">') + button('上传并选用',async el=>write('characters/'+encoded(person.character_id)+'/reference',{board_ref:board.ref,ref:(await fileUpload(el,'image','reference',{character_id:person.character_id})).ref}),'small')) : '') +
+    return '<div class="list-item" data-character-card="' + x(person.character_id) + '"><h3>' + x(person.name) + '</h3><p>' + x(person.description) + '</p>' + (current ? picture(current,person.name) : '<p>尚未选择人物参考图</p>') + '<div data-character-result="' + x(person.character_id) + '">' + characterReferenceState(person.character_id) + '</div>' +
+      (director ? form('asset-person-' + person.character_id,
+        '<div class="asset-primary-actions">'+preparePromptButton('reference',()=>({character_id:person.character_id}),'生图','人物',{label:(promptAttempt?'更新':'准备')+'人物提示词',className:'small primary'})+'</div>' +
+        label('人物参考',pick('asset',current,candidates,previous?.result?.asset_ref)) + button('保存人物选版',async el=>{
+          const ref=getForm(el).get('asset')
+          if(!ref) throw new Error('请先选择人物参考图')
+          if (assetIsMock(project.assets[ref]) && !await confirmAction('这是模拟占位图，只用于流程测试，不能作为真实人物参考。仍要保存吗？',{title:'保存模拟占位图？',confirmLabel:'仍然保存'})) return false
+          await write('characters/'+encoded(person.character_id)+'/reference',{board_ref:board.ref,ref})
+          flash('已保存 '+person.name+' 的人物参考：'+ref)
+        },'small') +
+        label('上传人物参考','<input type="file" name="image" accept="image/png,image/jpeg,image/webp">') + button('上传并选用',async el=>{const ref=(await fileUpload(el,'image','reference',{character_id:person.character_id})).ref;await write('characters/'+encoded(person.character_id)+'/reference',{board_ref:board.ref,ref});flash('已上传并选用 '+person.name+' 的人物参考：'+ref)},'small')) : '') +
         previewPanel(taskPreviewKey('reference',{character_id:person.character_id})) + promptPlanEditor('reference',{character_id:person.character_id}) + '</div>'
   }).join('')
-  const locations = board.data.shots.map(shot => {
+  const sceneGroups = new Map()
+  for (const shot of board.data.shots) {
+    const group = sceneGroupForShot(shot)
+    if (!sceneGroups.has(group)) sceneGroups.set(group, [])
+    sceneGroups.get(group).push(shot)
+  }
+  const propAttempt = latestJob('prop_plan')
+  const propPlanJob = latestJob('prop_plan', job => job.state === 'succeeded')
+  const propPlanData = propPlanJob?.result?.data ?? propPlanJob?.result?.response?.result
+  const plannedProps = propPlanData?.props ?? []
+  const fixedProps = plannedProps.filter(prop => !prop.needs_generation)
+  const independentProps = plannedProps.filter(prop => prop.needs_generation)
+  const propAnalysis = director ? form('prop-ai-analysis',
+    label(propPlanJob ? '用自然语言修改道具分类' : '让 AI 从剧本中整理道具', area('instruction', propPlanJob
+      ? '保持已经正确的道具和使用镜头，只修改：'
+      : '根据已确认剧情剧本和全部分镜，整理唯一剧情道具。只依据人物动作、对白、持物和道具状态变化判断，不得从场景固定陈设反推不存在的剧情道具。场景固定陈设标记为不生成；手持物、特写物、状态变化物和跨镜复用道具标记为需要生成。同一实物只列一次，写明外形与材质，并为每个道具只选择真正需要独立参考的镜头：特写、手持、触碰、状态变化或识别关键镜头；不要因为同一场景就绑定全部镜头。')) +
+    '<div class="asset-primary-actions">'+button(propPlanJob?'按修改意见重新分析':'AI 分析道具',async el=>{
+      const instruction=String(getForm(el).get('instruction') ?? '').trim()
+      if(!instruction) throw new Error('请说明道具分析要求或修改意见')
+      showInlineActionProgress(el,'正在分析剧情道具','美术 Agent 正在从剧本和分镜整理唯一道具及使用镜头。')
+      try { await job('prop_plan',{shot_id:board.data.shots[0].shot_id,task_request:instruction,...(propAttempt?{retry_of:propAttempt.id}:{})}) }
+      finally { clearInlineActionProgress() }
+    },'small primary')+'</div>') : ''
+  const propGenerationPrompt = prop => '生成“'+prop.name+'”的单一道具规范参考图。'+prop.description+
+    ' 只出现这一件完整道具，选择最能辨认结构、比例、材质和必须保留标识的稳定状态；保持所有使用镜头中的基本外形一致。不要出现人物、手部、场景陈设或无关物体，不要拼贴、分屏或多阶段状态对比。'
+  const propCards = independentProps.map(prop => {
+    const previous = latestJob('prop_reference', job => !job.plan.prompt_only && job.plan.input?.prop_id === prop.prop_id)
+    const promptAttempt = latestJob('prop_reference', job => job.plan.prompt_only && job.plan.input?.prop_id === prop.prop_id)
+    const candidates = Object.values(project.assets).filter(asset => asset.kind === 'image' && asset.reference_kind === 'prop' && (
+      asset.prop_id === prop.prop_id || (asset.job_id && project.jobs[asset.job_id]?.plan.input?.prop_id === prop.prop_id)
+    ))
+    const allShotIds = board.data.shots.map(shot => shot.shot_id)
+    const boundShotIds = allShotIds.filter(id => boundPropReference(id,prop.prop_id))
+    const defaultTargetIds = boundShotIds.length ? boundShotIds : prop.shot_ids
+    const current = boundShotIds.map(id => boundPropReference(id,prop.prop_id)).find(Boolean) || ''
+    const generated = project.assets[previous?.result?.asset_ref]
+    const generationRequest = propGenerationPrompt(prop)
+    const request = {shot_id:prop.shot_ids[0],prop_id:prop.prop_id,prop_shot_ids:prop.shot_ids,task_request:generationRequest}
+    const bind = async el => {
+      const targetShotIds = getForm(el).getAll('target_shot')
+      if(!targetShotIds.length) throw new Error('请至少选择一个需要绑定该道具的镜头')
+      const asset = getForm(el).get('asset') || current || previous?.result?.asset_ref || candidates[0]?.ref
+      if(!asset) throw new Error('请先选择要绑定的道具图')
+      const production = { ...board.data.production }
+      for (const shotId of allShotIds) production[shotId] = targetShotIds.includes(shotId)
+        ? withPropBinding(production[shotId],prop.prop_id,asset)
+        : withoutPropBinding(production[shotId],prop.prop_id)
+      await save('storyboard', { ...board.data, production })
+      flash('“'+prop.name+'”已绑定到 '+targetShotIds.length+' 个分镜：'+targetShotIds.join('、'))
+    }
+    const targetChoices = board.data.shots.map(shot => '<label class="prop-target-option"><input type="checkbox" name="target_shot" value="'+x(shot.shot_id)+'"'+(defaultTargetIds.includes(shot.shot_id)?' checked':'')+'> <span><b>'+x(shot.shot_id)+'</b><small>'+x(shot.framing)+' · '+x(shot.action)+'</small></span></label>').join('')
+    return '<article class="prop-plan-card"><div class="spread"><div><h3>'+x(prop.name)+'</h3><p>'+x(prop.description)+'</p><small>Agent 建议参考镜头：'+x(prop.shot_ids.join('、'))+'</small></div>'+tag(previous?.state ?? 'draft')+'</div>' +
+      (['queued','running'].includes(previous?.state) ? generationProgress(previous,'道具图生成中') : '') +
+      (previous?.state === 'failed' || previous?.state === 'awaiting_query' ? '<p class="job-notice">上次生成'+x(previous.state === 'failed' ? '失败：' : '结果未知，请先查询任务。')+x(previous.error?.message ?? '')+'</p>' : '') +
+      form('prop-plan-prompt-'+prop.prop_id,label('道具生成要求',area('description',generationRequest)) +
+        '<div class="asset-primary-actions">'+preparePromptButton('prop_reference',el=>({...request,task_request:getForm(el).get('description')}),'生图','道具',{label:(promptAttempt?'更新':'准备')+'道具提示词',className:'small primary'})+'</div>') +
+      promptPlanEditor('prop_reference',{shot_id:request.shot_id,prop_id:prop.prop_id,task_request:generationRequest}) +
+      (generated?picture(generated.ref,prop.name):'') +
+      form('prop-plan-bind-'+prop.prop_id,
+        '<div class="prop-binding-summary"><div><b>Agent 建议 '+prop.shot_ids.length+' 个镜头 · 当前已绑定 '+boundShotIds.length+' 个</b><p class="muted">只勾选真正需要这张道具参考的镜头：道具特写、手持、状态变化或视觉识别关键镜头；背景里顺带出现不一定要绑定。</p></div><span class="tag '+(boundShotIds.length?'approved':'')+'">'+(boundShotIds.length?'已设置':'未绑定')+'</span></div>' +
+        '<details class="prop-target-picker" open><summary>选择要绑定的镜头 · '+allShotIds.length+' 个分镜</summary><div class="prop-target-list">'+targetChoices+'</div></details>' +
+        label('选用道具图',pick('asset',current,candidates,previous?.result?.asset_ref)) + button('确认绑定到所选镜头',bind,'small primary') +
+        label('或上传道具图','<input type="file" name="image" accept="image/png,image/jpeg,image/webp">') +
+        button('上传并绑定到所选镜头',async el=>{const targetShotIds=getForm(el).getAll('target_shot');if(!targetShotIds.length)throw new Error('请至少选择一个需要绑定该道具的镜头');const ref=(await fileUpload(el,'image','reference',{reference_kind:'prop',prop_id:prop.prop_id})).ref;const production={...board.data.production};for(const shotId of allShotIds)production[shotId]=targetShotIds.includes(shotId)?withPropBinding(production[shotId],prop.prop_id,ref):withoutPropBinding(production[shotId],prop.prop_id);await save('storyboard',{...board.data,production});flash('“'+prop.name+'”已上传并绑定到 '+targetShotIds.join('、'))},'small') +
+        button('去分镜和画面核对',()=>switchTab('shots'),'small ghost')) +
+      previewPanel(taskPreviewKey('prop_reference',request)) +
+      '</article>'
+  }).join('')
+  const propPanel = propPlanJob
+    ? card('<h2>道具清单</h2><p class="muted">美术 Agent 已根据剧本和分镜整理唯一道具。场景固定物不重复生成，只有独立剧情道具需要制作。</p>' +
+        (fixedProps.length?'<details open><summary>已包含在场景中 · '+fixedProps.length+'</summary><div class="prop-chip-list">'+fixedProps.map(prop=>'<span>'+x(prop.name)+'</span>').join('')+'</div></details>':'') +
+        (independentProps.length?'<div class="prop-plan-list">'+propCards+'</div>':'<p class="job-notice">当前没有需要单独生成的道具。</p>') +
+        '<details class="asset-advanced"><summary><b>修改道具清单</b><span>用自然语言补充或调整分类</span></summary><div class="asset-advanced-body">'+propAnalysis+'</div></details>')
+    : card('<h2>道具清单</h2><p class="job-notice">还没有道具分析结果。无需先生成场景布局，AI 会直接读取已确认剧本和分镜整理道具。</p>' +
+        (['queued','running'].includes(propAttempt?.state) ? generationProgress(propAttempt,'正在分析剧情道具') : '') +
+        (propAttempt && ['failed','awaiting_query'].includes(propAttempt.state) ? '<p class="job-notice">上次道具分析失败：'+x(propAttempt.error?.message ?? '请查看任务记录。')+'</p>' : '') + propAnalysis)
+  const sceneGroupLeads = []
+  const seenSceneGroups = new Set()
+  for (const shot of board.data.shots) {
+    const group = sceneGroupForShot(shot)
+    if (!seenSceneGroups.has(group)) {
+      seenSceneGroups.add(group)
+      sceneGroupLeads.push(shot)
+    }
+  }
+  const shownShots = assetTab === 'scenes' ? sceneGroupLeads : board.data.shots
+  const locations = shownShots.map(shot => {
     const selected = board.data.production?.[shot.shot_id] ?? {}
-    const layoutAssets=images.filter(a=>a.reference_kind==='layout' && a.source_location===selected.location && a.layout_spec?.confirmed)
-    const coord=(name,value,max) => '<input type="number" name="'+x(name)+'" min="0" max="'+max+'" step="0.1" value="'+x(value)+'">'
-    const existing=project.assets[selected.layout]?.layout_spec
-    const personFields=script.data.characters.map((person,i)=>{
-      const v=existing?.people?.find(p=>p.name===person.name) ?? {start_x:i?7:3,start_y:3,end_x:i?7:5,end_y:3}
-      return '<div><b>'+x(person.name + (shot.character_ids.includes(person.character_id) ? ' · 本镜入画' : ' · 本镜画外'))+'</b><div class="grid">'+['start_x','start_y','via_x','via_y','end_x','end_y'].map((key,k)=>label(['起点 X','起点 Y','途经点 X（可选）','途经点 Y（可选）','终点 X','终点 Y'][k],coord('person_'+i+'_'+key,v[key] ?? '',key.endsWith('_x')?10:8))).join('')+
-        label('人物面向',select('person_'+i+'_facing',['N','E','S','W'].map(d=>option(d,{N:'北',E:'东',S:'南',W:'西'}[d],(v.facing ?? 'N')===d))))+'</div></div>'
-    }).join('')
-    const o=existing?.objects?.[0] ?? {name:'柜台',x:4,y:5,w:4,h:1}
-    const extraObjects=[1,2,3].map(i=>{const item=existing?.objects?.[i] ?? {name:'',x:'',y:'',w:'',h:''};return '<details><summary>补充固定物 '+i+'（可选）</summary>'+label('名称',input('object_'+i+'_name',item.name))+'<div class="grid">'+['x','y','w','h'].map((key,j)=>label(['中心 X','中心 Y','宽','深'][j],coord('object_'+i+'_'+key,item[key],key==='x'||key==='w'?10:8))).join('')+'</div></details>'}).join('')
-    const cam=existing?.camera ?? {x:5,y:1,facing:'N'}
-    const layoutForm=director && selected.location ? form('layout-'+shot.shot_id,
-      '<p class="muted">以 10 × 8 的相对坐标绘制正俯视图；下方初值是示例，须按场景修改。画外区域请写明推测。</p>' +
-      '<p class="muted">可拖动方块和圆点调整固定物、人物起终点与机位；坐标也可直接输入。</p><svg class="layout-editor" viewBox="0 0 10 8" role="img" aria-label="俯视布局编辑器"></svg>' +
-      label('固定物名称',input('object_name',o.name)) + '<div class="grid">'+['x','y','w','h'].map((key,i)=>label(['固定物中心 X','固定物中心 Y','宽','深'][i],coord('object_'+key,o[key],key==='x'||key==='w'?10:8))).join('')+'</div>' + extraObjects +
-      personFields + '<div class="grid">'+label('机位 X',coord('camera_x',cam.x,10))+label('机位 Y',coord('camera_y',cam.y,8))+
-      label('机位朝向',select('camera_facing',['N','E','S','W'].map(d=>option(d,{N:'北',E:'东',S:'南',W:'西'}[d],cam.facing===d))))+'</div>' +
-      label('布局依据与画外假设',area('layout_note',existing?.note ?? '')) + '<label class="label-inline"><input type="checkbox" name="confirmed" value="yes"> 我已核对布局和人物路线</label>' +
-      button('生成可复核俯视图',el=>{const v=getForm(el),number=k=>{const raw=v.get(k);if(raw===null || String(raw).trim()==='') throw new Error('请填写所有坐标');return Number(raw)}
-        const people=script.data.characters.map((c,i)=>{const px=v.get('person_'+i+'_via_x'),py=v.get('person_'+i+'_via_y');if(Boolean(px)!==Boolean(py))throw new Error('途经点 X 和 Y 须同时填写');return {name:c.name,facing:v.get('person_'+i+'_facing'),...Object.fromEntries(['start_x','start_y','end_x','end_y'].map(k=>[k,number('person_'+i+'_'+k)])),...(px ? {via_x:Number(px),via_y:Number(py)} : {})}})
-        const objects=[{name:v.get('object_name'),...Object.fromEntries(['x','y','w','h'].map(k=>[k,number('object_'+k)]))},...[1,2,3].filter(i=>String(v.get('object_'+i+'_name') ?? '').trim()).map(i=>({name:v.get('object_'+i+'_name'),...Object.fromEntries(['x','y','w','h'].map(k=>[k,number('object_'+i+'_'+k)]))}))]
-        return job('layout_render',{shot_id:shot.shot_id,layout:{confirmed:v.get('confirmed')==='yes',note:v.get('layout_note'),objects,people,camera:{x:number('camera_x'),y:number('camera_y'),facing:v.get('camera_facing')}}})},'small') +
-      (layoutAssets.length ? label('选用已确认的调度图',pick('layout_ref',selected.layout,layoutAssets)) + button('绑定调度到此镜',el=>write('shots/'+encoded(shot.shot_id)+'/edit',{board_ref:board.ref,changes:{layout:getForm(el).get('layout_ref')}}),'small') : '')) : ''
-    const controls = ['location','prop'].map(kind => {
+    const scenePrimaryRef = selected.location || ''
+    const shotSceneGroup = sceneGroupForShot(shot)
+    const sceneMembers = board.data.shots.filter(candidate => sceneGroupForShot(candidate) === shotSceneGroup)
+    const viewPlan = suggestSceneViews(sceneMembers)
+    const sceneSlotCount = 1 + Number(viewPlan.needsOverhead) + Number(viewPlan.needsEntrance) + Number(viewPlan.needsReverse)
+    const shotSceneGroupSize = sceneMembers.length
+    const allLayoutAssets=images.filter(a=>a.reference_kind==='layout' && a.scene_group_id===shotSceneGroup && a.layout_spec?.confirmed)
+    const latestLayoutPlan=latestJob('layout_plan',j=>j.state==='succeeded' && j.plan.input?.layout_context?.scene_group_id===shotSceneGroup)
+    const latestLayoutAttempt=latestJob('layout_plan',j=>j.plan.input?.layout_context?.scene_group_id===shotSceneGroup)
+    const layoutTaskRunning=Boolean(latestLayoutAttempt && ['queued','running'].includes(latestLayoutAttempt.state))
+    const layoutPlan=latestLayoutPlan?.result?.data?.layout ?? latestLayoutPlan?.result?.response?.result?.layout
+    const layoutPlanPrimaryRef=latestLayoutPlan?.plan?.input?.layout_context?.primary_view?.asset_ref ?? null
+    const layoutPlanIssues=latestLayoutPlan?.result?.response?.issues ?? []
+    const layoutCameraConflict=layoutPlanIssues.some(issue=>issue.code==='camera_target_conflict')
+    const layoutReviewIssues=layoutPlanIssues.filter(issue=>['conflicting_input','continuity_risk'].includes(issue.code))
+    const layoutClearanceMissing=Boolean(layoutPlan && !(Array.isArray(layoutPlan.clearance_zones) && layoutPlan.clearance_zones.length))
+    const layoutPlanCalibrated=Boolean(layoutPlan && latestLayoutPlan?.vision_calibrated === true && layoutPlanPrimaryRef===scenePrimaryRef && !layoutCameraConflict &&
+      Array.isArray(layoutPlan.clearance_zones) && layoutPlan.clearance_zones.length > 0)
+    const layoutAssets=allLayoutAssets.filter(asset=>layoutIsCalibrated(asset,scenePrimaryRef))
+    const calibratedLayoutRef=layoutAssets.some(asset=>asset.ref===selected.layout) ? selected.layout : ''
+    const waitingForAutomaticLayout=Boolean(!layoutTaskRunning && viewPlan.needsTechnicalLayout && layoutPlanCalibrated && !allLayoutAssets.some(asset=>asset.layout_plan_job_id===latestLayoutPlan.id))
+    if(waitingForAutomaticLayout) ensureSceneLayoutRender(latestLayoutPlan,layoutPlan)
+    const automaticLayoutRequest='读取随本次请求提供的主视觉图片，以画面像素中的门、柜台、纸箱、通道、遮挡和左右关系为事实源，再结合已确认剧本与分镜补足画外空间。不得另造房间，不得重复规划剧情道具；所有机位朝向必须符合 N=+y、S=-y、E=+x、W=-x。'
+    const layoutSummary=layoutPlan ? '<div class="scene-layout-summary"><b>AI 空间方案摘要</b><span>固定物：'+x(layoutPlan.objects.map(object=>object.name).join('、'))+'</span><span>服务/通行净空：'+x(layoutPlan.clearance_zones?.map(zone=>zone.name).join('、') || '缺失')+'</span><span>镜头机位：'+x(layoutPlan.shots.length)+' 个</span><small>'+x(layoutPlan.room.note)+'</small></div>'+show(layoutPlan,'查看完整结构化布局') : ''
+    const aiLayoutForm=director ? form('layout-ai-'+shot.shot_id,
+      (!layoutPlanCalibrated ? '<p class="muted">无需填写坐标或修改说明。点击下方按钮后，视觉模型会直接读取主视角 '+x(scenePrimaryRef || '未选择')+' 并自动生成可核对的布局。</p>' : '') +
+      (layoutPlanCalibrated ? label('布局修改要求（可选，留空则按主视觉重新核对）',area('instruction','')) : '<details class="asset-advanced"><summary><b>补充说明（可选）</b><span>有额外要求时才填写</span></summary><div class="asset-advanced-body">'+label('额外要求',area('instruction',''))+'</div></details>') +
+      (layoutPlan ? (layoutPlanCalibrated && !layoutTaskRunning ? layoutSummary : '<details class="asset-advanced"><summary><b>查看上一版空间方案</b><span>仅供参考，不是当前有效技术图</span></summary><div class="asset-advanced-body">'+layoutSummary+'</div></details>') : '') +
+      (latestLayoutAttempt && ['queued','running'].includes(latestLayoutAttempt.state) ? generationProgress(latestLayoutAttempt,'正在分析场景空间布局') : '') +
+      (latestLayoutAttempt?.state === 'failed' ? '<p class="job-notice">上次空间布局失败：'+x(latestLayoutAttempt.error?.message ?? '请查看任务记录。')+'</p>' :
+        latestLayoutAttempt?.state === 'awaiting_query' ? '<p class="job-notice">上次视觉布局结果未知：'+x(latestLayoutAttempt.error?.message ?? '流式响应未完整返回。')+' 这不是仍在运行，需要重新读取主视角。</p>' : '') +
+      (layoutPlan && !layoutPlanCalibrated && !layoutTaskRunning ? '<p class="job-notice">'+(layoutClearanceMissing
+        ? '当前技术布局没有服务站立区或通行净空，无法保证柜台内侧还能站人。请用视觉模型重新读取主视角并补全净空区。'
+        : '当前技术空间方案没有由视觉模型读取主视角 '+x(scenePrimaryRef || '未选择')+' 的图片'+(layoutCameraConflict?'，并检测到机位与目标位置的方向冲突':'')+'。旧技术图不会作为关键帧或新视角的有效参考，请用视觉模型重新读取主视角。')+'</p>' : '') +
+      (layoutPlanCalibrated && layoutReviewIssues.length && !layoutTaskRunning ? '<div class="job-notice"><b>技术图可生成，但空间方案还有 '+layoutReviewIssues.length+' 条待人工核对</b><span>'+x(layoutReviewIssues.map(issue=>issue.message).join('；'))+'</span></div>' : '') +
+      (waitingForAutomaticLayout ? '<p class="job-notice">空间方案已读取，正在自动生成技术俯视坐标图，完成后会直接出现在上方选项和场景包中。</p>' : '') +
+      '<div class="asset-primary-actions">'+button(layoutTaskRunning?'布局正在校准中…':layoutPlan?(layoutPlanCalibrated?'按修改意见重新生成布局':'用视觉模型重新读取主视角'):'AI 生成空间布局',async el=>{
+        const extra=String(getForm(el).get('instruction') ?? '').trim()
+        const instruction=extra ? automaticLayoutRequest+' 额外要求：'+extra : automaticLayoutRequest
+        showInlineActionProgress(el,'正在生成空间布局','AI 正在整理固定物、镜头机位和人物动线。')
+        try {
+          const planned=await job('layout_plan',{shot_id:shot.shot_id,task_request:instruction,...(latestLayoutAttempt?{retry_of:latestLayoutAttempt.id}:{})})
+          if(!planned) return false
+          const proposal=planned.result?.data?.layout ?? planned.result?.response?.result?.layout
+          if(planned.state!=='succeeded' || !proposal) return false
+          await job('layout_render',{shot_id:shot.shot_id,primary_ref:scenePrimaryRef,layout_plan_job_id:planned.id,layout:proposal})
+          flash('空间布局已生成，技术俯视坐标图已更新。')
+        } finally { clearInlineActionProgress() }
+      },'small primary',layoutTaskRunning)+'</div>') : ''
+    const layoutForm=director && viewPlan.needsTechnicalLayout ? aiLayoutForm : ''
+    const controls = (assetTab === 'props' ? ['prop'] : ['location']).map(kind => {
       const title = kind === 'location' ? '场景' : '道具', ref=selected[kind]
       const currentAsset=project.assets[ref]
       const legacyReference=ref && !currentAsset?.reference_kind && !currentAsset?.reuse
       const candidates=images.filter(a=>a.ref===ref || a.reference_kind===kind || a.reuse?.kind===kind)
-      const previous=latestJob(kind === 'location' ? 'location_reference' : 'prop_reference',j=>j.plan.shot_id===shot.shot_id)
+      const previous=latestJob(kind === 'location' ? 'location_reference' : 'prop_reference',j=>!j.plan.prompt_only && j.plan.shot_id===shot.shot_id)
       const task=kind === 'location' ? 'location_reference' : 'prop_reference'
-      return '<div class="list-item"><h4>' + title + '</h4>' + (ref ? picture(ref,title+'参考') + '<p>' + x(ref) + '</p>' : '<p>尚未绑定</p>') +
-        (legacyReference ? '<p class="job-notice">这是历史上传的通用参考，系统无法仅凭文件信息判断' + x(kind==='location'?'是否为空景、是否包含人物':'是否只包含该道具') + '。请人工核对，必要时用下方任务重新生成专用参考。</p>' : '') +
-        (candidates.length ? '<details><summary>查看候选素材 · ' + candidates.length + '</summary><div class="grid">' + candidates.map(a => '<div><small>' + x(a.ref) + '</small>' + picture(a.ref,a.ref) + '</div>').join('') + '</div></details>' : '') +
-        (director ? form('asset-'+kind+'-'+shot.shot_id,label(kind === 'location' ? '场景补充要求' : '需要生成的道具（必填）',area('description',kind === 'location' ? shot.scene : '')) +
-          button('生成'+title+'参考',el=>{const description=String(getForm(el).get('description') ?? '').trim();if(!description) throw new Error('请先描述要生成的道具');return job(task,{shot_id:shot.shot_id,task_request:description,...(previous && ['succeeded','failed','superseded'].includes(previous.state) ? {retry_of:previous.id} : {})})},'small') +
-          promptTools(task,el=>({shot_id:shot.shot_id,task_request:getForm(el).get('description')}),'生图') +
-          label('参考素材',pick('asset',ref,candidates)) + button('绑定到此镜',el=>write('shots/'+encoded(shot.shot_id)+'/edit',{board_ref:board.ref,changes:{[kind]:getForm(el).get('asset')}}),'small') +
-          label('上传'+title+'图','<input type="file" name="image" accept="image/png,image/jpeg,image/webp">') + button('上传并绑定',async el=>write('shots/'+encoded(shot.shot_id)+'/edit',{board_ref:board.ref,changes:{[kind]:(await fileUpload(el,'image','reference',{reference_kind:kind})).ref}}),'small') +
-          (kind === 'location' && ref ? label('新机位描述',input('view','从柜台另一侧看向入口')) + button('生成场景新视角',el=>{const prev=latestJob('location_view',j=>j.plan.shot_id===shot.shot_id);return job('location_view',{shot_id:shot.shot_id,task_request:getForm(el).get('view'),...(prev && ['succeeded','failed','superseded'].includes(prev.state)?{retry_of:prev.id}:{})})},'small') +
-            promptTools('location_view',el=>({shot_id:shot.shot_id,task_request:getForm(el).get('view')}),'生图') +
-            label('俯视调度要求',area('blocking',shot.start_state + '；' + shot.action)) + button('生成俯视调度示意图',el=>{const prev=latestJob('blocking_plan',j=>j.plan.shot_id===shot.shot_id);return job('blocking_plan',{shot_id:shot.shot_id,task_request:'制作俯视平面调度示意图，结合场景参考，以标记和箭头说明固定物、人物起点终点、路线与机位。画面不可见的区域标为待核对。人物调度：'+getForm(el).get('blocking'),...(prev && ['succeeded','failed','superseded'].includes(prev.state)?{retry_of:prev.id}:{})})},'small') +
-            promptTools('blocking_plan',el=>({shot_id:shot.shot_id,task_request:'制作俯视平面调度示意图，结合场景参考，以标记和箭头说明固定物、人物起点终点、路线与机位。画面不可见的区域标为待核对。人物调度：'+getForm(el).get('blocking')}),'生图') +
-            '<p class="muted">调度图为生成的示意，人物位置和不可见区域需人工核对。</p>' : '')) : '') +
-        previewPanel(taskPreviewKey(task,{shot_id:shot.shot_id})) + promptPlanEditor(task,{shot_id:shot.shot_id}) +
-        (kind === 'location' ? previewPanel(taskPreviewKey('location_view',{shot_id:shot.shot_id})) + promptPlanEditor('location_view',{shot_id:shot.shot_id}) + previewPanel(taskPreviewKey('blocking_plan',{shot_id:shot.shot_id})) + promptPlanEditor('blocking_plan',{shot_id:shot.shot_id}) : '') +
-        (kind === 'location' ? images.filter(a=>a.reference_kind==='layout' && a.shot_id===shot.shot_id).map(a=>'<div><h4>俯视调度示意 · '+x(a.ref)+'</h4>'+picture(a.ref,a.ref)+'</div>').join('') : '') + '</div>'
+      const group=kind === 'location' ? sceneGroupForShot(shot) : ''
+      const groupName=kind === 'location' ? (sceneGroupName(shot.scene) || group) : ''
+      const groupShots=kind === 'location' ? sceneMembers : []
+      const multiUse=groupShots.length > 1
+      const isMasterJob=job=>!multiUse || job?.plan?.input?.scene_view_role==='primary'
+      const masterPrevious=kind==='location' && multiUse ? latestJob('location_reference',j=>!j.plan.prompt_only && j.plan.shot_id===groupShots[0]?.shot_id && isMasterJob(j)) : null
+      const preferredReference=kind==='location' && multiUse ? masterPrevious?.result?.asset_ref : previous?.result?.asset_ref
+      const sceneCandidates=kind==='location' && multiUse
+        ? images.filter(a=>a.ref===ref || a.reuse?.kind===kind || (a.job_id && isMasterJob(project.jobs[a.job_id]) && project.jobs[a.job_id]?.plan.task==='location_reference' && project.jobs[a.job_id]?.plan.shot_id===groupShots[0]?.shot_id))
+        : candidates
+      const availableSceneCandidates=sceneCandidates
+      const bindLabel=kind==='location' && multiUse ? '绑定到本组 '+groupShots.length+' 个镜头' : '绑定到此镜'
+      const boundLocationRefs=[...new Set(groupShots.map(member=>board.data.production?.[member.shot_id]?.location).filter(Boolean))]
+      const bindReference=async el=>{
+        const assetRef=getForm(el).get('asset') || ref || preferredReference || availableSceneCandidates[0]?.ref
+        if(!assetRef) throw new Error('请先选择要绑定的'+title+'图')
+        if(kind==='location' && multiUse){
+          const production={...board.data.production}
+          for(const member of groupShots) production[member.shot_id]={...(production[member.shot_id]??{}),location:assetRef}
+          await save('storyboard',{...board.data,production})
+          flash('“'+groupName+'”场景主视角 '+assetRef+' 已绑定到 '+groupShots.length+' 个分镜：'+groupShots.map(member=>member.shot_id).join('、'))
+          return
+        }
+        await write('shots/'+encoded(shot.shot_id)+'/edit',{board_ref:board.ref,changes:{[kind]:assetRef}})
+        flash(title+'参考 '+assetRef+' 已绑定到 '+shot.shot_id)
+      }
+      const uploadAndBind=async el=>{
+        const assetRef=(await fileUpload(el,'image','reference',{reference_kind:kind})).ref
+        if(kind==='location' && multiUse){
+          const production={...board.data.production}
+          for(const member of groupShots) production[member.shot_id]={...(production[member.shot_id]??{}),location:assetRef}
+          await save('storyboard',{...board.data,production})
+          flash('“'+groupName+'”场景主视角 '+assetRef+' 已上传并绑定到 '+groupShots.map(member=>member.shot_id).join('、'))
+          return
+        }
+        await write('shots/'+encoded(shot.shot_id)+'/edit',{board_ref:board.ref,changes:{[kind]:assetRef}})
+        flash(title+'参考 '+assetRef+' 已上传并绑定到 '+shot.shot_id)
+      }
+      const generationRequest=el=>{
+        const description=String(getForm(el).get('description') ?? '').trim()
+        if(!description) throw new Error(kind === 'location' ? '请先描述要生成的场景' : '请先描述要生成的道具')
+        const noPeople='只生成无人空间参考，不出现人物、手部、人物倒影或人物剪影；人物将在关键帧阶段单独叠加。'
+        return multiUse ? scenePrimaryRequest(groupName,groupShots.length) + ' 空间依据：' + description + ' ' + noPeople : description + ' ' + noPeople
+      }
+      const promptAttempt=latestJob(task,j=>j.plan.prompt_only && j.plan.shot_id===shot.shot_id)
+      const referenceHistory=(legacyReference ? '<p class="job-notice">这是历史上传的通用参考，系统无法仅凭文件信息判断' + x(kind==='location'?'是否为空景、是否包含人物':'是否只包含该道具') + '。请人工核对，必要时重新生成专用参考。</p>' : '') +
+        (availableSceneCandidates.length ? '<details><summary>查看候选素材 · ' + availableSceneCandidates.length + '</summary><div class="grid">' + availableSceneCandidates.map(a => '<div><small>' + x(a.ref) + '</small>' + picture(a.ref,a.ref) + '</div>').join('') + '</div></details>' : '')
+      const promptActionLabel=(promptAttempt?'更新':'准备')+(kind==='location'?'场景主视角提示词':'道具提示词')
+      const primaryPromptControl=director ? form('asset-'+kind+'-prompt-'+shot.shot_id,label(kind === 'location' ? (multiUse ? '场景主视角要求（只生成空间，不生成人物）' : '场景补充要求（只生成空间，不生成人物）') : '道具生成依据',area('description',kind === 'location' ? shot.scene : '')) +
+        (kind === 'location' ? '<p class="muted">“两人之间”等描述只作为空间尺度与位置参照，不会把人物生成进场景图；人物位置在俯视布局中标记，人物画面在关键帧阶段生成。</p>' : '') +
+        '<div class="asset-primary-actions">' + preparePromptButton(task,el=>({shot_id:shot.shot_id,task_request:generationRequest(el)}),'生图',kind==='location'?'场景主视角':'道具',{label:promptActionLabel,className:'small primary'}) + '</div>') : ''
+      const primaryAssetControl=director ? form('asset-'+kind+'-bind-'+shot.shot_id,
+        (kind==='location' && multiUse ? '<div class="prop-binding-summary"><div><b>绑定目标 · '+groupShots.length+' 个分镜</b><div class="prop-chip-list">'+groupShots.map(member=>'<span>'+x(member.shot_id)+'</span>').join('')+'</div><p class="muted">当前已绑定的场景主视角：'+x(boundLocationRefs.join('、') || '未绑定')+'</p></div><span class="tag '+(boundLocationRefs.length===1?'approved':'')+'">'+(boundLocationRefs.length===1?'已统一绑定':boundLocationRefs.length?'存在多个版本':'未绑定')+'</span></div>' : '') +
+        '<div class="asset-bind-row">' + label(kind==='location' && multiUse ? '选用场景组主视角' : '选用参考素材',pick('asset',ref,availableSceneCandidates,preferredReference)) + button(kind==='location' && multiUse ? '确认绑定到本组 '+groupShots.length+' 个镜头' : bindLabel,bindReference,'small primary') + '</div>' +
+        '<div class="asset-upload-row">' + label('或上传'+title+'图','<input type="file" name="image" accept="image/png,image/jpeg,image/webp">') + button('上传并绑定',uploadAndBind,'small') + '</div>') : ''
+      const primaryPrompt=previewPanel(taskPreviewKey(task,{shot_id:shot.shot_id})) + promptPlanEditor(task,{shot_id:shot.shot_id,subject:kind==='location'?'场景主视角':'道具'})
+      const primaryState = kind==='location' && ['queued','running'].includes(previous?.state)
+        ? generationProgress(previous,'场景主视角生成中')
+        : kind==='location' && previous?.state === 'failed' ? '<p class="job-notice">场景主视角生成失败：'+x(previous.error?.message ?? '请查看任务记录。')+'</p>'
+          : kind==='location' && previous?.state === 'awaiting_query' ? '<p class="job-notice">场景主视角结果未知，请先查询原任务。</p>' : ''
+      const sceneViewAttempt=viewRole=>latestJob('location_view',j=>!j.plan.prompt_only && j.plan.input?.scene_view_role===viewRole && j.plan.input?.scene_context?.scene_group_id===group)
+      const sceneViewJob=viewRole=>latestJob('location_view',j=>j.state==='succeeded' && !j.plan.prompt_only && j.plan.input?.scene_view_role===viewRole && j.plan.input?.scene_context?.scene_group_id===group)
+      const primaryChoices=[...new Map([...images.filter(a=>a.reference_kind==='location' && a.scene_view_role==='primary' && a.scene_group_id===group), ...(project.assets[ref]?.kind==='image'?[project.assets[ref]]:[])].map(a=>[a.ref,a])).values()]
+      const layoutChoices=layoutAssets
+      const topChoices=images.filter(a=>a.reference_kind==='location' && a.scene_view_role==='overhead' && a.scene_group_id===group)
+      const viewRequest=(viewRole,{topRef='',layoutRef=''}={})=>{
+        const geometry='已提供俯视场景图和技术坐标图时，用它们核对位置、纵深、遮挡和左右互换；'
+        const missing=!topRef || !layoutRef
+          ? '当前俯视参考不完整，画外空间只能根据主视角和已确认场景/分镜文字保守推断，不得凭空新增门窗、固定物或改变空间结构，无法确认的部分不要伪装成事实。'
+          : ''
+        return viewRole==='overhead'
+          ? '从正上方俯拍这间完整房间，只生成一张有材质、光线、家具和空间体积感的整屋俯视场景图。画面必须覆盖完整房间边界、地面、四向墙面、门窗、主要通道、全部已确认固定物和光照方向，不能只生成局部地面。必须保留技术布局中的服务站立区和通行区：柜台、桌子内侧或 L 形内凹处必须是连续、可站人的真实地面，不能被柜体、家具、阴影、暗角或纹理填满。以主视角确认空间关系、材质、光线和固定物身份；'+geometry+'不要生成白底 CAD、平面线稿、拼贴、分屏、人物、文字或标注。'+missing
+          : viewRole==='entrance'
+            ? '从场景主入口看向店内，只生成进门视角这一张完整图片。以主视角为视觉母版，保持门窗、柜台、纸箱等固定物的数量、材质、光源和时间一致；'+geometry+'不要生成拼贴、四宫格、人物或文字。'+missing
+            : '从与主视角相同的站点旋转180度拍摄反向视角，只生成反向视角这一张完整图片。以主视角为视觉母版，推演左右互换与遮挡关系，保持门窗、固定物数量、材质、光源和时间一致；'+geometry+'不要生成拼贴、四宫格、人物或文字。'+missing
+      }
+      const viewSlot=(viewRole,title,description)=>{
+        const viewAttempt=sceneViewAttempt(viewRole),viewJob=sceneViewJob(viewRole),viewed=project.assets[viewJob?.result?.asset_ref]
+        const promptAttempt=latestJob('location_view',j=>j.plan.prompt_only && j.plan.input?.scene_view_role===viewRole && j.plan.input?.scene_context?.scene_group_id===group)
+        const viewState = ['queued','running'].includes(viewAttempt?.state)
+          ? generationProgress(viewAttempt,title+'生成中')
+          : viewAttempt?.state === 'failed' ? '<p class="job-notice">'+x(title)+'生成失败：'+x(viewAttempt.error?.message ?? '请查看任务记录。')+'</p>'
+            : viewAttempt?.state === 'awaiting_query' ? '<p class="job-notice">'+x(title)+'结果未知，请先查询原任务。</p>' : ''
+        const viewArgs=el=>{
+          const values=getForm(el),mainRef=values.get('main_ref'),topRef=values.get('top_ref'),layoutRef=values.get('layout_ref')
+          if(!mainRef)throw new Error('请选择主视角参考')
+          return {shot_id:shot.shot_id,view_role:viewRole,main_ref:mainRef,...(topRef?{top_ref:topRef}:{}),...(layoutRef?{layout_ref:layoutRef}:{}),task_request:viewRequest(viewRole,{topRef,layoutRef})}
+        }
+        const hasRequiredReference=primaryChoices.length>0
+        const selectedMain=ref || primaryChoices[0]?.ref || ''
+        const selectedTop=topChoices[0]?.ref || ''
+        const selectedLayout=calibratedLayoutRef || layoutChoices[0]?.ref || ''
+        const selections =
+          label('主视角参考 · 必选',pick('main_ref',selectedMain,primaryChoices,selectedMain)) +
+          label('俯视场景图参考 · 可选',pick('top_ref',selectedTop,topChoices,selectedTop)) +
+          label('技术坐标图 · 可选',pick('layout_ref',selectedLayout,layoutChoices,selectedLayout))
+        const optionalReferenceHint=!topChoices.length || !layoutChoices.length
+          ? '<p class="muted">没有完整俯视参考也可以生成；系统会以主视角和场景文字为准，未知画外空间要求保守推断。</p>'
+          : ''
+        const promptAction = hasRequiredReference
+          ? '<div class="asset-primary-actions">'+preparePromptButton('location_view',viewArgs,'生图',title,{label:(promptAttempt?'更新':'准备')+title+'提示词',className:'small primary'})+'</div>'
+          : '<p class="muted">至少需要选择主视角参考。</p>'
+        const viewForm = form('scene-view-'+viewRole+'-'+shot.shot_id, selections + optionalReferenceHint + promptAction)
+        return '<section class="scene-view-slot"><div class="scene-view-slot-head"><div><b>'+x(title)+'</b><p>'+x(description)+'</p></div><span class="tag '+(viewed?'approved':'')+'">'+(viewed?'已生成':'待生成')+'</span></div>' +
+          viewState + viewForm + (hasRequiredReference ? previewPanel(taskPreviewKey('location_view',{shot_id:shot.shot_id,view_role:viewRole})) + promptPlanEditor('location_view',{shot_id:shot.shot_id,view_role:viewRole,subject:title,main_ref:selectedMain,top_ref:selectedTop,layout_ref:selectedLayout,task_request:viewRequest(viewRole,{topRef:selectedTop,layoutRef:selectedLayout})}) : '') +
+          (viewed?picture(viewed.ref,title):'<div class="scene-view-placeholder">提示词确认并按此生成后，这里会出现独立的一张 '+x(title)+'。</div>') + '</section>'
+      }
+      const overheadAttempt=sceneViewAttempt('overhead'),overheadJob=sceneViewJob('overhead'),overheadViewed=project.assets[overheadJob?.result?.asset_ref]
+      const overheadPromptAttempt=latestJob('location_view',j=>j.plan.prompt_only && j.plan.input?.scene_view_role==='overhead' && j.plan.input?.scene_context?.scene_group_id===group)
+      const overheadArgs=el=>{const values=getForm(el),mainRef=values.get('main_ref'),layoutRef=values.get('layout_ref');if(!mainRef)throw new Error('请选择主视角参考');return {shot_id:shot.shot_id,view_role:'overhead',main_ref:mainRef,...(layoutRef?{layout_ref:layoutRef}:{}),task_request:viewRequest('overhead',{layoutRef})}}
+      const canGenerateOverhead=primaryChoices.length>0
+      const overheadState = ['queued','running'].includes(overheadAttempt?.state)
+        ? generationProgress(overheadAttempt,'俯视场景图生成中')
+        : overheadAttempt?.state === 'failed' ? '<p class="job-notice">俯视场景图生成失败：'+x(overheadAttempt.error?.message ?? '请查看任务记录。')+'</p>'
+          : overheadAttempt?.state === 'awaiting_query' ? '<p class="job-notice">俯视场景图结果未知，请先查询原任务。</p>' : ''
+      const overheadSelections =
+        label('主视角参考 · 必选',pick('main_ref',ref,primaryChoices,ref)) +
+        label('技术俯视坐标图 · 可选',pick('layout_ref',calibratedLayoutRef,layoutChoices,calibratedLayoutRef))
+      const overheadHint=!layoutChoices.length ? '<p class="muted">没有技术坐标图也可以生成，系统会根据主视角和场景文字推导，未知空间保持保守。</p>' : ''
+      const staleLayoutHint=selected.layout && !calibratedLayoutRef ? '<p class="job-notice">旧的未校准技术图已从可选参考中移除，不会用于生成整屋俯视场景。</p>' : ''
+      const overheadPrompt = canGenerateOverhead
+        ? '<div class="asset-primary-actions">'+preparePromptButton('location_view',overheadArgs,'生图','俯视场景图',{label:(overheadPromptAttempt?'更新':'准备')+'俯视场景图提示词',className:'small primary'})+'</div>'
+        : '<p class="muted">至少需要完成主视角。</p>'
+      const overheadForm = form('scene-overhead-'+shot.shot_id, overheadSelections + overheadHint + overheadPrompt)
+      const scenePackageSlots=kind==='location' ? '<div class="scene-package">' +
+        '<div class="scene-package-head"><div><h4>'+(viewPlan.needsTechnicalLayout?'空间场景包 · 按需生成':'场景 · 单视图优先')+'</h4><p>'+x(viewPlan.reason)+'</p></div><span class="tag">'+groupShots.length+' 个分镜</span></div>' +
+        '<div class="scene-package-slots'+(sceneSlotCount===1?' single':'')+'">' +
+          (viewPlan.needsOverhead ? '<section class="scene-view-slot"><div class="scene-view-slot-head"><div><b>俯视场景图</b><p>真实空间的正上方视图；技术坐标图只用于约束几何。</p></div><span class="tag '+(overheadViewed?'approved':'')+'">'+(overheadViewed?'已生成':'待生成')+'</span></div>' +
+            overheadState + staleLayoutHint + overheadForm + (canGenerateOverhead ? previewPanel(taskPreviewKey('location_view',{shot_id:shot.shot_id,view_role:'overhead'})) + promptPlanEditor('location_view',{shot_id:shot.shot_id,view_role:'overhead',subject:'俯视场景图',main_ref:ref,layout_ref:calibratedLayoutRef,task_request:viewRequest('overhead',{layoutRef:calibratedLayoutRef})}) : '') +
+            (overheadViewed?picture(overheadViewed.ref,'俯视场景图'):'<div class="scene-view-placeholder">准备提示词并确认生成后，这里会出现完整房间的真实俯视场景图。</div>') +
+            (calibratedLayoutRef?picture(calibratedLayoutRef,'技术俯视坐标图'):'') +
+            layoutForm + '</section>' : '') +
+          '<section class="scene-view-slot"><div class="scene-view-slot-head"><div><b>主视角</b><p>绑定到本组的视觉母版，其他透视视角以它为人物、材质和光线基准。</p></div><span class="tag '+(ref?'approved':'')+'">'+(ref?'已生成':'待生成')+'</span></div>' +
+            primaryState + primaryPromptControl + primaryPrompt + (ref?picture(ref,'场景主视角'):'') + referenceHistory + primaryAssetControl + '</section>' +
+          (viewPlan.needsEntrance ? viewSlot('entrance','进门视角','从入口看进店内，验证入口位置与纵深。') : '') +
+          (viewPlan.needsReverse ? viewSlot('reverse','反向视角','从原机位旋转180度，验证左右互换和背后空间。') : '') +
+        '</div></div>' : ''
+      const sceneDirections=kind==='location' && ref ? '<div class="scene-group-directions"><h4>本组镜头机位与调度</h4><p class="muted">母版只绑定一次；以下内容只记录各分镜自己的机位、固定物状态和人物动线。</p>' +
+        groupShots.map(member => {
+          const memberBlocking=latestJob('blocking_plan',j=>!j.plan.prompt_only && j.plan.shot_id===member.shot_id)
+          const memberBlockingPrompt=latestJob('blocking_plan',j=>j.plan.prompt_only && j.plan.shot_id===member.shot_id)
+          const memberBlockingAsset=project.assets[memberBlocking?.result?.asset_ref]
+          const directionForm='scene-direction-'+member.shot_id
+          const blockingRequest=el=>'制作俯视平面调度示意图，结合已绑定场景母版，以标记和箭头说明固定物、人物起点终点、路线与机位。画面不可见的区域标为待核对。本镜调度：'+getForm(el).get('blocking')
+          return '<details class="asset-advanced scene-direction"><summary><b>'+x(member.shot_id)+'</b><span>'+x(member.framing)+'</span></summary><div class="asset-advanced-body">' +
+            '<p class="text">'+x(member.action)+'</p>' +
+            form(directionForm,
+              label('本镜固定物与人物动线',area('blocking',member.start_state + '；' + member.action)) +
+              '<div class="asset-primary-actions">' +
+                preparePromptButton('blocking_plan',el=>({shot_id:member.shot_id,task_request:blockingRequest(el)}),'生图','本镜调度',{label:(memberBlockingPrompt?'更新':'准备')+'本镜调度提示词',className:'small primary'}) +
+              '</div>') +
+            previewPanel(taskPreviewKey('blocking_plan',{shot_id:member.shot_id})) + promptPlanEditor('blocking_plan',{shot_id:member.shot_id}) +
+            (memberBlockingAsset ? '<div><h5>最新本镜调度图 · '+x(memberBlockingAsset.ref)+'</h5>'+picture(memberBlockingAsset.ref,'本镜调度图')+'</div>' : '') +
+            '</div></details>'
+        }).join('') + '</div>' : ''
+      return '<div class="list-item asset-task"><div class="asset-task-head"><div><h4>' + title + '</h4>' + (ref ? '<p class="asset-bound-ref">' + x(ref) + '</p>' : '<p class="muted">尚未绑定正式参考</p>') + '</div></div>' +
+        (kind==='location' ? scenePackageSlots : primaryPromptControl + primaryPrompt + (ref ? picture(ref,title+'参考') : '') + referenceHistory + primaryAssetControl) + sceneDirections + '</div>'
     }).join('')
-    return '<details><summary>' + x(shot.shot_id + ' · ' + shot.scene) + '</summary><div class="grid">' + controls + '</div><h4>俯视布局与人物调度</h4>' +
-      (selected.layout ? picture(selected.layout,'已绑定俯视调度图') + '<p>' + x(selected.layout) + '</p>' : '<p class="muted">尚未绑定可复核的调度图。</p>') + layoutForm +
-      '<h4>本镜服装</h4>' + wardrobeControls(board, shot, script.data.characters) + '</details>'
+    return '<details><summary>' + x(assetTab === 'scenes' && shotSceneGroupSize > 1 ? '场景组：' + (sceneGroupName(shot.scene) || shotSceneGroup) + ' · ' + shotSceneGroupSize + ' 个镜头' : shot.shot_id + ' · ' + shot.scene) + '</summary>' +
+      (assetTab === 'scenes' ? '<p class="scene-group-note">场景组：' + x(sceneGroupName(shot.scene) || '未命名') + ' · ' + x(viewPlan.reason) + '</p>' +
+        (shotSceneGroupSize > 1 ? '<div class="scene-group-shots">' + sceneMembers.map(member => '<div><b>' + x(member.shot_id) + '</b><span>' + x(member.framing) + '</span><small>' + x(member.action) + '</small></div>').join('') + '</div>' : '') : '') +
+      '<div class="grid">' + controls + '</div>' +
+      (assetTab === 'scenes' ? '<h4>本镜服装</h4>' + wardrobeControls(board, shot, script.data.characters) : '') + '</details>'
   }).join('')
-  return card('<h2>人物素材</h2><p class="muted">生成人物参考并选择版本，供镜头关键帧复用。</p><div class="grid">' + roles + '</div>') +
-    card('<h2>场景与道具</h2><p class="muted">按镜头生成或上传场景与道具，已生成的参考可在其他镜头复用。场景新视角以当前绑定的场景为参考，请人工核对空间一致性。</p>' +
-      (!board.data.production && director ? button('启用场景与道具制作',()=>save('storyboard',{...board.data,production:{}}),'small') : '') + (board.data.production ? locations : '<p>请先启用逐镜制作。</p>'))
+  const characterCount = script.data.characters.filter(person => board.data.references?.[person.character_id]).length
+  const sceneCount = board.data.shots.filter(shot => board.data.production?.[shot.shot_id]?.location).length
+  const propCount = independentProps.filter(prop => board.data.shots.some(shot => boundPropReference(shot.shot_id,prop.prop_id))).length
+  const sectionButton = (value, title, ready, total) => button(title + ' · ' + ready + '/' + total, () => { assetTab = value }, 'asset-section-tab ' + (assetTab === value ? 'active' : ''), false, 'role="tab" aria-controls="asset-section-panel" aria-selected="' + (assetTab === value) + '" tabindex="' + (assetTab === value ? '0' : '-1') + '"')
+  const sectionTabs = '<div class="asset-section-tabs" role="tablist" aria-label="素材分类">' +
+    sectionButton('characters','人物',characterCount,script.data.characters.length) +
+    sectionButton('scenes','场景',sceneCount,board.data.shots.length) + sectionButton('props','道具',propCount,independentProps.length) + '</div>'
+  const sectionPanel = assetTab === 'characters'
+    ? card('<h2>人物素材</h2><p class="muted">生成人物参考并选择版本，供镜头关键帧复用。</p><div class="grid">' + roles + '</div>')
+    : assetTab === 'props' ? propPanel
+    : card('<h2>场景素材</h2><p class="muted">' +
+      '同一场景组使用一个场景包：俯视布局、主视角、进门视角和反向视角分别生成与复核，再由各分镜引用。</p>' +
+      (!board.data.production && director ? button('启用逐镜制作',async()=>{await save('storyboard',{...board.data,production:{}});flash('已启用逐镜制作')},'small') : '') +
+      (board.data.production ? locations : '<p>请先启用逐镜制作。</p>'))
+  return card('<h2>素材准备步骤</h2>' + (runtime.mode === 'mock' ? '<div class="mock-warning" role="alert"><b>当前是模拟模式</b><span>这里的“生成”只会创建带“模拟分镜”字样的占位图，不会调用百炼，也不能作为真实人物、场景、道具或关键帧使用。</span></div>' : '') +
+    '<p>先按分类准备人物、场景和道具，再前往分镜页生成并选择每镜关键帧。</p><p class="muted">剧本确认后自动准备人物提示词，分镜生成后自动准备场景和关键帧提示词；图片需由你确认生成。</p>' +
+    sectionTabs + row(button('前往分镜和画面', () => switchTab('shots'), 'small primary'))) +
+    '<div id="asset-section-panel" role="tabpanel" aria-label="素材分类内容">' + sectionPanel + '</div>'
 }
 function shotPage() {
   const script = project.artifacts[active(2)?.artifact_ref]
@@ -822,17 +1685,21 @@ function shotPage() {
   const allVideos = Object.values(project.assets).filter(asset => asset.kind === 'video' && !asset.localized).reverse()
   const adoptableVideos = new Set(project.adoptable_videos)
   const possible = (task, key, value) => Object.values(project.jobs).filter(j => j.plan.task === task && j.plan[key] === value && j.result?.asset_ref).map(j => project.assets[j.result.asset_ref])
-  const addBoardAsset = (key, target, asset) => save('storyboard', { ...board.data, [key]: { ...board.data[key], [target]:asset } })
-  const assetPick = (name, current, assets) => imagePicker(name,current,assets)
+  const addBoardAsset = async (key, target, asset, message) => {
+    if (!asset) throw new Error('请先选择要采用的素材')
+    await save('storyboard', { ...board.data, [key]: { ...board.data[key], [target]:asset } })
+    flash(message + '：' + asset)
+  }
+  const assetPick = (name, current, assets, preferredRef = '') => imagePicker(name,current,assets,preferredRef)
   const boardJob = latestJob('storyboard')
   const boardProtection = boardJob?.dialogue_protection ?? boardJob?.provider_receipts?.agent_raw?.dialogue_protection ?? []
   const retryBoard = board?.status === 'needs_recheck' || ['failed','awaiting_query'].includes(boardJob?.state)
   const plan = card(statusHeading('分镜与关键帧',board) + version(board) +
-    (director && board && !board.data.production ? button('启用逐镜制作与人工质检',() => save('storyboard',{...board.data,production:{}}),'small') : '') +
-    (director && board && !board.data.join_checks ? button('启用接镜检查',() => save('storyboard',{...board.data,join_checks:true}),'small') : '') +
+    (director && board && !board.data.production ? button('启用逐镜制作与人工质检',async() => {await save('storyboard',{...board.data,production:{}});flash('已启用逐镜制作与人工质检')},'small') : '') +
+    (director && board && !board.data.join_checks ? button('启用接镜检查',async () => {await save('storyboard',{...board.data,join_checks:true});flash('已启用接镜检查')},'small') : '') +
     (director && script ? row(generation('storyboard',{},retryBoard ? '重新转换分镜脚本' : '转换为分镜脚本',retryBoard ? boardJob : undefined)) +
-      button('查看分镜生成素材',()=>showTaskPreview('storyboard','storyboard'),'small ghost') +
-      (!board ? button('从剧本手动创建分镜',()=>save('storyboard',manualStoryboardDraft(script.data)),'small') : '') : '') +
+      (board ? button('查看分镜生成前输入',()=>showTaskPreview('storyboard','storyboard'),'small ghost') : '') +
+      (!board ? button('从剧本手动创建分镜',async()=>{await save('storyboard',manualStoryboardDraft(script.data));flash('已从剧本创建分镜草稿')},'small') : '') : '') +
     (boardJob && ['failed','awaiting_query'].includes(boardJob.state) ? '<div class="job-notice"><b>' + x(boardJob.state === 'failed' ? '分镜 Agent 未完成，已保留失败回执。' : '分镜结果未知，请先查询原任务。') + '</b><span>' + x(boardJob.error?.message ?? '') + '</span>' +
       (boardJob.provider_receipts?.agent_raw?.plan ? show(boardJob.provider_receipts.agent_raw.plan,'查看失败原始回执') : '') +
       (boardProtection.length ? show(boardProtection,'查看对白保护记录') : '') + '</div>' : '') +
@@ -840,24 +1707,27 @@ function shotPage() {
     (!script ? '<p class="muted">剧情剧本确认后开放分镜脚本转换。</p>' : '') +
     (board ? '<div class="list">' + board.data.shots.map((shot, index) => {
       const ref = keys[shot.shot_id], assets = possible('keyframe','shot_id',shot.shot_id).concat(possible('repaint','shot_id',shot.shot_id)).concat(Object.values(project.assets).filter(a => a.purpose === 'keyframe'))
-      const previous = latestJob('keyframe',j => j.plan.shot_id === shot.shot_id)
+      const previous = latestJob('keyframe',j => !j.plan.prompt_only && j.plan.shot_id === shot.shot_id)
+      const keyframePromptAttempt = latestJob('keyframe',j => j.plan.prompt_only && j.plan.shot_id === shot.shot_id)
+      const repaintPromptAttempt = latestJob('repaint',j => j.plan.prompt_only && j.plan.shot_id === shot.shot_id)
       const prior = board.data.shots[index - 1], priorVideo = prior && project.selected[prior.shot_id]
-      return '<div class="list-item"><div class="spread"><h3>' + x(shot.shot_id + ' · ' + shot.framing) + '</h3><small>' + shot.duration_ms/1000 + ' 秒</small></div><p>' + x(shot.action) + '</p>' +
+      const forceShotOpen = [...openedPromptEditors].some(key => key.includes(shot.shot_id)) || ['queued','running'].includes(previous?.state)
+      const shotStatus = ref ? '已选关键帧' : ['queued','running'].includes(previous?.state) ? '关键帧生成中' : previous?.state === 'failed' ? '关键帧失败' : '待选关键帧'
+      return '<details class="shot-plan-item" data-disclosure="shot-plan-'+x(shot.shot_id)+'"'+(forceShotOpen?' open':'')+'><summary><span class="shot-plan-summary"><b>'+x(shot.shot_id+' · '+shot.framing)+'</b><small>'+x(shot.action)+'</small></span><span class="tag '+(ref?'approved':previous?.state==='failed'?'failed':'')+'">'+x(shotStatus)+'</span></summary><div class="list-item"><div class="spread"><h3>' + x(shot.shot_id + ' · ' + shot.framing) + '</h3><small>' + shot.duration_ms/1000 + ' 秒</small></div><p>' + x(shot.action) + '</p>' +
         (prior ? '<details><summary>接镜设计与首帧对照 · ' + x(prior.shot_id + ' → ' + shot.shot_id) + '</summary><div class="grid shot-comparison"><div><h4>上一镜结束画面</h4><p>' + x(prior.end_state) + '</p>' + (priorVideo ? video(media(priorVideo), priorVideo) + button('查看上一镜尾部',el => { const v=el.parentElement.querySelector('video'); v.currentTime=Math.max(0,project.assets[priorVideo].duration_ms/1000-0.2); return false },'small') : '<p>尚未选定上一镜视频</p>') + '</div><div><h4>本镜起始画面与承接</h4><p>' + x(shot.start_state) + '</p><p>' + x(shot.continuity) + '</p>' + (ref ? picture(ref,shot.shot_id + '已选首帧') : '<p>尚未选定首帧</p>') + '</div></div><details><summary>查看关键帧候选</summary><div class="grid">' + [...new Map(assets.filter(Boolean).filter(a => a.shot_id === shot.shot_id).map(a => [a.ref,a])).values()].map(a => '<div><b>' + x(a.ref) + '</b>' + picture(a.ref,a.ref) + '</div>').join('') + '</div></details></details>' : '') +
         (ref ? picture(ref,shot.shot_id + '关键帧') : '<small>待选关键帧</small>') +
-        (director ? form('key-' + shot.shot_id, row(generation('keyframe',{shot_id:shot.shot_id},'生成关键帧',previous && ['succeeded','failed'].includes(previous.state) ? previous : undefined)) +
-          promptTools('keyframe',()=>({shot_id:shot.shot_id}),'生图') +
-          label('选定关键帧', assetPick('asset',ref,assets)) + button('保存选版',el => addBoardAsset('keyframes',shot.shot_id,getForm(el).get('asset')),'small') +
+        (director ? form('key-' + shot.shot_id,
+          '<div class="asset-primary-actions">'+preparePromptButton('keyframe',()=>({shot_id:shot.shot_id}),'生图','关键帧',{label:(keyframePromptAttempt?'更新':'准备')+'关键帧提示词',className:'small primary'})+'</div>' +
+          label('选定关键帧', assetPick('asset',ref,assets,previous?.result?.asset_ref)) + button('保存选版',el => addBoardAsset('keyframes',shot.shot_id,getForm(el).get('asset'),'已采用 '+shot.shot_id+' 关键帧'),'small') +
           '<p class="muted">选定并通过' + checkpointName(3) + '后，该关键帧会锁定为本镜视频的严格首帧；之后修改会生成新版分镜并让受影响视频重新确认。</p>' +
           label('或上传关键帧','<input type="file" name="image" accept="image/png,image/jpeg,image/webp">') +
-          button('上传并选用', async el => addBoardAsset('keyframes',shot.shot_id,(await fileUpload(el,'image','keyframe')).ref),'small')) +
+          button('上传并选用', async el => addBoardAsset('keyframes',shot.shot_id,(await fileUpload(el,'image','keyframe')).ref,'已上传并采用 '+shot.shot_id+' 关键帧'),'small')) +
           (ref ? '<details><summary>局部重绘已选关键帧</summary><p class="muted">只修改指定问题区域，其他人物、手部、服装、构图、背景和光线保持不变。</p>' +
             form('repaint-'+shot.shot_id,label('只修改什么、必须保持不变什么',area('task_request','例如：只修正前景多出来的一只手；保持两名人物身份、照片、构图、光线和其他手部不变。')) +
-              row(button('准备局部重绘提示词',el=>job('repaint',{shot_id:shot.shot_id,task_request:getForm(el).get('task_request'),prompt_only:true}),'small') +
-                promptTools('repaint',el=>({shot_id:shot.shot_id,task_request:getForm(el).get('task_request')}),'生图'))) + '</details>' +
+              '<div class="asset-primary-actions">'+preparePromptButton('repaint',el=>({shot_id:shot.shot_id,task_request:getForm(el).get('task_request')}),'生图','局部重绘',{label:(repaintPromptAttempt?'更新':'准备')+'局部重绘提示词',className:'small primary'})+'</div>') + '</details>' +
             promptPlanEditor('repaint',{shot_id:shot.shot_id}) : '') +
           shotEditor(board, shot, allVideos.filter(asset => asset.shot_id === shot.shot_id)) : '') +
-        previewPanel(taskPreviewKey('keyframe',{shot_id:shot.shot_id})) + promptPlanEditor('keyframe',{shot_id:shot.shot_id}) + '</div>'
+        previewPanel(taskPreviewKey('keyframe',{shot_id:shot.shot_id})) + promptPlanEditor('keyframe',{shot_id:shot.shot_id}) + '</div></details>'
     }).join('') + '</div>' : '') +
     (director && board && script ? shotArrangement(board, script.data) : '') +
     (director && board?.status === 'draft' ? row(approve(3,board)) : '') + history('storyboard'))
@@ -869,13 +1739,14 @@ function shotPage() {
     const previousCandidates = versions.filter(a => !eligible(a))
     const compare = [...currentCandidates, ...previousCandidates.slice(0, 1)]
     const prev = latestJob('video',j => j.plan.shot_id === shot.shot_id && j.plan.context.board === approved.ref)
+    const videoPromptAttempt = latestJob('video',j => j.plan.prompt_only && j.plan.shot_id === shot.shot_id && j.plan.context.board === approved.ref)
     const candidate = a => '<div class="list-item shot-candidate"><b>' + x(a.ref) + '</b> <small>' + a.duration_ms/1000 + ' 秒</small>' +
       (selected === a.ref ? ' ' + tag('已选用') : !eligible(a) ? ' ' + tag('历史对照') : '') + video(media(a.ref),a.ref) +
       (a.derived_from ? '<p class="muted">' + x('由 ' + a.derived_from + ' 裁切右缘 ' + a.crop_right_percent + '%') + '</p>' : '') +
       (a.human_review ? '<p>' + x((a.human_review.decision === 'accept' ? '人工通过 · ' : '退回重做 · ') + a.human_review.note) + '</p>' : '') +
       (director && eligible(a) && approved.data.production ? form('review-'+a.ref,label('看片结论',area('note',a.human_review?.note ?? '')) +
         row(['accept','reject'].map(decision => button(decision === 'accept' ? '看片通过并采用' : '退回此候选',el =>
-          write('shots/'+encoded(shot.shot_id)+'/select',{ref:a.ref,decision,note:getForm(el).get('note')}),'small')).join('')))
+          selectShotCandidate(el,shot.shot_id,a.ref,decision),'small')).join('')))
         : director && eligible(a) && selected !== a.ref ? button('采用此版本',() => write('shots/' + encoded(shot.shot_id) + '/select',{ref:a.ref}),'small') : '') +
       (director && eligible(a) && !a.derived_from && !revised ? '<details><summary>裁切右缘</summary>' +
         form('crop-' + a.ref, label('裁切百分比（1–20）','<input name="right" type="number" min="1" max="20" step="1">') +
@@ -892,7 +1763,7 @@ function shotPage() {
     const revised = board?.has_shot_rework && board.ref !== approved.ref
     const bound = approved.data.production?.[shot.shot_id] ?? {}
     const sources = [keyframe && {ref:keyframe,role:'镜头画面参考'},...shot.character_ids.map(id=>({ref:approved.data.references[id],role:'人物 '+id})),
-      bound.location && {ref:bound.location,role:'场景视角'},bound.prop && {ref:bound.prop,role:'道具'},bound.layout && {ref:bound.layout,role:'俯视调度图，只参考空间和路线，不照搬图表或增加画外人物'}].filter(a=>a?.ref)
+      bound.location && {ref:bound.location,role:'场景视角'},...(bound.prop?[{ref:bound.prop,role:'道具'}]:[]),...Object.values(bound.props??{}).map(ref=>({ref,role:'道具'})),bound.layout && {ref:bound.layout,role:'俯视调度图，只参考空间和路线，不照搬图表或增加画外人物'}].filter(a=>a?.ref)
     const primary = [...new Map(sources.map(a=>[a.ref,a])).values()]
     const primaryRefs = new Set(primary.map(a=>a.ref))
     const extras = Object.values(project.assets).filter(a=>a.kind==='image' && !primaryRefs.has(a.ref)).map(a=>({ref:a.ref,
@@ -900,7 +1771,6 @@ function shotPage() {
     const choices = [...primary,...extras]
     const videoArgs = el => { const values=getForm(el), mode=values.get('video_mode'); return {shot_id:shot.shot_id,video_mode:mode,
       ...(mode === 'references' ? {reference_images:choices.filter(a=>values.getAll('reference_image').includes(a.ref))} : {})} }
-    const generateVideo = (el, retry) => job('video',{...videoArgs(el), ...(retry ? {retry_of:prev.id} : {})})
     return '<details data-disclosure="review-' + x(shot.shot_id) + '"><summary>' + x(shot.shot_id + ' · ' + (selected || '待选视频')) + '</summary>' +
       '<p class="text">' + x(shot.action) + '</p>' +
       (director && revised ? '<p class="muted">请确认上方修改后的分镜，再按新版生成。</p>' : '') +
@@ -908,14 +1778,14 @@ function shotPage() {
         '<p class="muted">多素材模式可选择最多 10 张；调度图只作布局参考，严格首帧与其他参考图不能混用。</p>' +
         primary.map(a=>'<label class="label-inline"><input type="checkbox" name="reference_image" value="'+x(a.ref)+'" checked> '+x(a.role+' · '+a.ref)+'</label>').join('') +
         (extras.length ? '<details><summary>添加其他参考图片</summary>' + extras.map(a=>'<label class="label-inline"><input type="checkbox" name="reference_image" value="'+x(a.ref)+'"> '+x(a.role+' · '+a.ref)+'</label>').join('') + '</details>' : '') +
-        row(button('生成视频',el=>generateVideo(el,false),'small') +
-        promptTools('video',el=>videoArgs(el),'视频') +
-        (prev && ['succeeded','failed','superseded'].includes(prev.state) ? button('重抽此镜头',el=>generateVideo(el,true),'small ghost') : ''))) : '') +
-      previewPanel('video:'+shot.shot_id) + promptPlanEditor('video',{shot_id:shot.shot_id}) + generatedPromptReport('video:'+shot.shot_id,'video',job=>job.plan.shot_id===shot.shot_id) +
+        '<div class="asset-primary-actions">'+preparePromptButton('video',videoArgs,'视频','逐镜视频',{label:(videoPromptAttempt?'更新':'准备')+'逐镜视频提示词',className:'small primary'})+'</div>') : '') +
+      previewPanel('video:'+shot.shot_id) +
+      promptPlanEditor('video',{shot_id:shot.shot_id}) +
+      generatedPromptReport('video:'+shot.shot_id,'video',job=>job.plan.shot_id===shot.shot_id) +
       '<div class="grid shot-comparison">' + compare.map(candidate).join('') + '</div>' +
       (previousCandidates.length > 1 ? '<details data-disclosure="older-' + x(shot.shot_id) + '"><summary>更早的候选</summary><div class="grid shot-comparison">' +
         previousCandidates.slice(1).map(candidate).join('') + '</div></details>' : '') +
-      '<details data-disclosure="context-' + x(shot.shot_id) + '"><summary>首帧与相邻镜头</summary><div class="grid shot-comparison">' +
+      '<details data-disclosure="context-' + x(shot.shot_id) + '"><summary>本镜首帧与接镜连续性 · 仅用于核对</summary><p class="muted">首帧是当前镜头自己的已选关键帧。上一镜和下一镜只用于核对动作、视线、道具与切点连续性，不作为本镜的首帧或生成参考。</p><div class="grid shot-comparison">' +
       (keyframe ? '<div><h4>已选首帧</h4>' + picture(keyframe,shot.shot_id + '首帧') + '</div>' : '') + neighbors.join('') + '</div></details></details>'
   }).join('') : ''
   const selectedKeyframes = board ? board.data.shots.filter(shot => board.data.keyframes?.[shot.shot_id]).length : 0
@@ -927,7 +1797,7 @@ function shotPage() {
       '<div><span>关键帧</span><b class="' + (board?.data.shots.length && selectedKeyframes === board.data.shots.length ? 'ok' : 'waiting') + '">' + selectedKeyframes + ' / ' + (board?.data.shots.length ?? 0) + '</b></div>' +
       '<div><span>场景绑定</span><b class="' + (board?.data.shots.length && sceneBindings === board.data.shots.length ? 'ok' : 'waiting') + '">' + sceneBindings + ' / ' + (board?.data.shots.length ?? 0) + '</b></div>' +
       '<div><span>分镜确认</span><b class="' + (approved ? 'ok' : 'waiting') + '">' + (approved ? approved.ref : '待完成') + '</b></div></div>' +
-    (approved ? '<p class="muted">展开任一镜头，可看到生成模式、参考素材勾选、生成按钮、“查看生成素材”和“准备视频提示词”。页面只展示最终发送给模型的可编辑自然语言。</p><div class="video-shot-list">' + scenes + '</div>' :
+    (approved ? '<p class="muted">展开任一镜头，先设置生成模式和参考素材，再准备/更新逐镜视频提示词；检查并修改提示词后，从提示词编辑器生成视频。页面只展示最终发送给模型的可编辑自然语言。</p><div class="video-shot-list">' + scenes + '</div>' :
       '<div class="preview-lock"><b>逐镜生成尚未开放</b><p>' + x(!board ? '先在“分镜与关键帧”中转换分镜脚本。' : !active(2) ? '先确认完整剧情剧本。' : selectedKeyframes < board.data.shots.length ? '先为每个镜头选择关键帧。' : '检查分镜脚本后完成' + checkpointName(3) + '。') + '</p>' +
       (board ? '<p class="muted">已识别 ' + board.data.shots.length + ' 个待生成镜头：' + x(board.data.shots.map(shot => shot.shot_id).join('、')) + '</p>' : '') + '</div>'))
   const defaultOrder = approved?.data.shots.map(s => s.shot_id) ?? []
@@ -1037,8 +1907,8 @@ function languagePage() {
             video(media(version.ref),version.ref) +
             (version.human_review ? '<p class="muted">' + x((version.human_review.decision === 'accept' ? '已通过：' : '已退回：') + version.human_review.note) + '</p>' : '') +
             form('localized-review-'+version.ref,label('看片结论',area('note',version.human_review?.note ?? '', 'small')) +
-              row(button('看片通过并采用',el=>write('shots/'+encoded(shot.shot_id)+'/select',{ref:version.ref,language,decision:'accept',note:getForm(el).get('note')}),'small') +
-                button('退回此版本',el=>write('shots/'+encoded(shot.shot_id)+'/select',{ref:version.ref,language,decision:'reject',note:getForm(el).get('note')}),'small ghost'))) +
+              row(button('看片通过并采用',el=>selectShotCandidate(el,shot.shot_id,version.ref,'accept',language),'small') +
+                button('退回此版本',el=>selectShotCandidate(el,shot.shot_id,version.ref,'reject',language),'small ghost'))) +
             '</div>').join('') + (versions.length ? '' : '<p class="muted">还没有该语言的视频候选。</p>') + '</div></div>'
       }).join('') + '</div>' : '<p class="muted">当前还没有已确认的分镜。</p>') +
       (selectedCount !== (board?.data.shots.length ?? 0) ? '<p class="job-notice">完成每个镜头的该语言视频选用后，才能生成同步预览并做' + checkpointName(5) + '。</p>' : ''))
@@ -1083,13 +1953,14 @@ function languagePage() {
       return save('language',{lines,reviewed:true},{language})
     },'primary'))) : '<div id="language-edit"><div class="list">' + lineEditor + '</div></div>') : ''
   const previewControls = director && usable && item?.status === 'draft' ?
-    form('language-preview', label('背景音乐', select('music_ref', [
-      option('', '请选择背景音乐'), ...musicAssets.map(asset => option(asset.ref, asset.filename ?? asset.ref, asset.ref === currentMusic)),
+    form('language-preview', label('背景音乐 · 可选', select('music_ref', [
+      option('', '不使用背景音乐'), ...musicAssets.map(asset => option(asset.ref, asset.filename ?? asset.ref, asset.ref === currentMusic)),
     ])) +
-    label('上传背景音乐', '<input type="file" name="musicfile" accept="audio/*">') +
+    label('上传背景音乐 · 可选', '<input type="file" name="musicfile" accept="audio/*">') +
     row(button('上传音乐', el => fileUpload(el, 'musicfile', 'music'), 'small') +
       (runtime.mode === 'mock' ? generation('music', {}, '生成模拟音乐') : '') +
-      button('生成同步预览', el => job('preview', { language, music_ref:getForm(el).get('music_ref') }), 'small', !localizedReady))) : ''
+      button('生成同步预览', el => job('preview', { language, music_ref:getForm(el).get('music_ref') }), 'small', !localizedReady))) +
+    '<p class="muted">背景音乐不是必选项。未上传或未选择音乐时，将保留各镜头原生对白、环境声和动作声，不额外叠加音乐。</p>' : ''
   return languageTabs() + localizedPanel + card(statusHeading(langs[language] + '语言素材',item) + version(item) +
     (!cut ? '<p class="muted">' + checkpointName(4) + '完成后开放语言制作。</p>' : director ? row(generation('translate',{language},language === 'zh-CN' ? '载入中文对白' : '生成翻译')) : '') +
     editor + previewControls + (usable && item?.data.preview_ref ? video(media(item.data.preview_ref), langs[language] + '同步预览') : '') +
@@ -1155,17 +2026,19 @@ function deliveriesPage() {
   return languageTabs() + composer + (deliver || card('<h2>成片交付</h2><p class="muted">当前语种暂无成片。</p>'))
 }
 const usageUnits = { tokens:'Token', images:'图片', video_seconds:'视频秒', speech_characters:'配音字符', input_tokens:'输入 Token', output_tokens:'输出 Token', input_images:'输入图片', videos:'视频' }
-const usageJobLabels = { producer:'制片整理', creative:'创意策划', writer:'编剧', storyboard:'分镜', reference:'角色参考', location_reference:'场景参考', prop_reference:'道具参考', location_view:'场景新视角', blocking_plan:'俯视调度示意', layout_render:'俯视调度绘制', keyframe:'关键帧', repaint:'关键帧局部重绘', video:'镜头生成', crop:'镜头裁切', rough:'画面预览',
-  director:'导演建议', translate:'翻译', dubbing:'配音', preview:'同步预览', assemble:'正式合成', music:'背景音乐', quality:'历史质检（已停用）', content_review:'历史内容审核（已停用）' }
+const usageJobLabels = { producer:'制片整理', creative:'创意策划', writer:'编剧', storyboard:'分镜', layout_plan:'场景空间方案', prop_plan:'道具规划', reference:'角色参考', location_reference:'场景主视角', prop_reference:'道具参考', location_view:'场景视角', blocking_plan:'本镜调度', layout_render:'技术俯视坐标图', keyframe:'关键帧', repaint:'关键帧局部重绘', video:'镜头生成', crop:'镜头裁切', rough:'画面预览',
+  director:'导演建议', translate:'翻译', dubbing:'配音', preview:'同步预览', assemble:'正式合成', music:'背景音乐' }
 const usageTaskFamilies = [
   ['前期策划', ['producer','creative','writer','director','storyboard']],
   ['美术与画面', ['reference','location_reference','prop_reference','location_view','blocking_plan','keyframe','repaint']],
   ['镜头生成', ['video','crop','rough']],
   ['声音与语言', ['translate','dubbing','preview']],
-  ['合成与审核', ['assemble','music','quality','content_review']],
+  ['合成与交付', ['assemble','music']],
 ]
 const usageTaskFamily = task => usageTaskFamilies.find(([,tasks]) => tasks.includes(task))?.[0] ?? '其他任务'
 const usageStateLane = state => ['queued','running'].includes(state) ? 'active' : state === 'awaiting_query' ? 'query' : ['succeeded','superseded'].includes(state) ? 'done' : 'attention'
+const usageJobTime = job => Number.isFinite(Date.parse(job?.updated_at ?? job?.created_at)) ? Date.parse(job.updated_at ?? job.created_at) : 0
+const usageJobsNewestFirst = jobs => [...jobs].sort((a,b) => usageJobTime(b) - usageJobTime(a))
 function usageJobProject(job, p) {
   return { ...job, project_id:p.id, project_title:p.title, pricing:p.pricing }
 }
@@ -1213,7 +2086,7 @@ function usageTaskCard(job) {
     (job.error ? '<p class="usage-task-error">' + x(job.error.message + (job.error.field ? ' · ' + job.error.field : '')) + '</p>' : '') +
     '<div class="usage-task-meta"><span>' + x(usageText(job)) + '</span><span>' + x(job.model) + '</span><span>' + x(usageCostText(job)) + '</span></div>' +
     (job.state === 'awaiting_query' && is('director') ? (job.query_available ? button('查询原任务',() => queryUsageJob(job),'small') :
-      '<p class="muted">未收到可查询的原任务回执，请在服务商侧核对。</p>') : '') +
+      '<p class="muted">该请求已中断，当前没有可查询的服务商任务号。它不是运行中，需要回到原操作确认费用后重新提交。</p>') : '') +
     '<details class="usage-task-details"><summary>任务详情</summary><div class="text">' +
       '<p>任务号 ' + x(job.id) + '</p>' + (job.provider_job_id ? '<p>服务商任务 ' + x(job.provider_job_id) + '</p>' : '') +
       (job.skill ? '<p>' + x(job.skill.id + ' @ ' + job.skill.version + ' · ' + (job.skill.mode === 'renderer_only' ? '本地渲染器' : job.skill.mode === 'prompt_injection' ? '提示词注入' : '旧记录（未标注）')) + '</p>' +
@@ -1225,6 +2098,7 @@ function usageTaskCard(job) {
       (job.plan.input ? show(job.plan.input,'任务输入') : '') +
       (job.plan.production ? show(job.plan.production,'镜头制作单') : '') +
       (job.provider_receipts?.agent_raw?.plan ? show(job.provider_receipts.agent_raw.plan,'原始 Agent 回执') : '') +
+      (job.provider_receipts?.agent?.raw_content ? show(job.provider_receipts.agent.raw_content,'视觉模型原始返回') : '') +
       (job.dialogue_protection?.length ? show(job.dialogue_protection,'对白保护记录') : '') +
       (job.result?.response?.result?.video_prompt ? show(job.result.response.result.video_prompt,'视频模型提示词') : '') +
       (job.provider_receipts?.compiled_request ? show(job.provider_receipts.compiled_request,'实际生成请求') : '') +
@@ -1305,10 +2179,10 @@ function jobsPage() {
   const scopedProjects = projects.map(summary => {
     const source = usageOverview.projects?.find(item => item.id === summary.id)
     if (!source) return summary
-    const projectJobs = summary.id === project?.id ? Object.values(project.jobs) : source.jobs
+    const projectJobs = usageJobsNewestFirst(summary.id === project?.id ? Object.values(project.jobs) : source.jobs)
     return {...summary,...source,jobs:projectJobs.map(job => usageJobProject(job,{id:summary.id,title:summary.title}))}
   }).filter(p => p.jobs).filter(p => usageScope === 'all' || p.id === project?.id)
-  const jobs = usageScope === 'current' ? all.filter(job => job.project_id === project?.id) : all
+  const jobs = usageJobsNewestFirst(usageScope === 'current' ? all.filter(job => job.project_id === project?.id) : all)
   const total = {}
   for (const job of jobs) for (const unit of job.usage || []) total[unit.unit] = (total[unit.unit] || 0) + unit.quantity
   const active = jobs.filter(job => usageStateLane(job.state)==='active').length
@@ -1333,7 +2207,7 @@ function jobsPage() {
   return '<section class="usage-hero"><div><p class="eyebrow">OPERATIONS OVERVIEW</p><h2>任务与用量</h2><p class="muted">' + modeInfo + '</p>' + modelInfo + '</div><div class="usage-hero-actions">' +
     button('刷新看板',async()=>{await refreshLists(); if(project) await refreshProject()},'small') +
     (project && is('operations') ? button('清理遗留任务',async()=>{
-      if (!confirm('清理当前项目的失败和待查询任务？局部重绘的待查询记录及关联回执会保留。')) return false
+      if (!await confirmAction('清理当前项目的失败和待查询任务？局部重绘的待查询记录及关联回执会保留。')) return false
       const result=await write('jobs/cleanup',{states:['failed','awaiting_query']})
       await refreshLists()
       flash('已清理 '+result.count+' 个遗留任务' + (result.retained?.length ? '，保留 '+result.retained.length+' 条局部重绘回执' : ''))
@@ -1355,7 +2229,7 @@ function jobsPage() {
       (billing.length ? '<div class="list">' + billing.slice().reverse().map(item=>'<div class="list-item"><div class="spread"><b>'+x(item.currency+' '+Number(item.amount).toFixed(2))+'</b><small>'+x(new Date(item.at).toLocaleString('zh-CN'))+'</small></div><p class="muted">'+x([item.period_start,item.period_end,item.provider_reference,item.note].filter(Boolean).join(' · '))+'</p></div>').join('') + '</div>' : '<p class="muted">尚未录入实际账单。</p>') +
       '</details>' : '') +
     '<div class="usage-charts">'+usageDonut(jobs)+usageWeekChart(jobs)+usageMixChart(jobs)+usageProjectChart(scopedProjects)+usageUnitsChart(total,jobs)+'</div>' +
-    '<section class="usage-board-section"><div class="usage-board-heading"><div><p class="eyebrow">TASK BOARD</p><h3>'+groupHeadings[usageGroup]+'</h3></div><span>'+jobs.length+' 个任务</span></div>' +
+    '<section class="usage-board-section"><div class="usage-board-heading"><div><p class="eyebrow">TASK BOARD</p><h3>'+groupHeadings[usageGroup]+'</h3></div><span>'+jobs.length+' 个任务 · 最近更新优先</span></div>' +
       '<div class="usage-board group-'+usageGroup+'">'+
         lanes.map((lane,index) => '<details class="usage-lane"'+((usageGroup !== 'stage' || index === 0 || lane.jobs.some(job => ['queued','running','awaiting_query','failed'].includes(job.state))) ? ' open' : '')+'><summary><div><h4>'+x(lane.label)+'</h4><p>'+x(lane.detail)+'</p></div><b>'+lane.jobs.length+'</b></summary><div class="usage-lane-list">'+
           (lane.jobs.length ? lane.jobs.slice(0,8).map(job => usageTaskCard(job)).join('') : '<p class="usage-empty">暂无任务</p>') +
@@ -1373,7 +2247,7 @@ function modelConfigPage() {
   return card('<div class="spread"><h2>模型服务</h2>' + tag(info.mode === 'dashscope' ? '百炼' : '本地模拟') + '</div>' +
     '<p class="muted">开发阶段继续使用现有百炼适配器。每个项目使用独立的服务端配置文件和 API Key，保存到 `' + x('provider-config/<项目>.json') + '`（权限 600）。Key 不会进入项目数据库、任务记录、成片或浏览器返回值；未配置的项目回退到服务端环境变量。</p>' +
     '<div class="model-status-grid"><div><span>运行模式</span><b>'+x(info.mode ?? '未知')+'</b></div><div><span>地域</span><b>'+x(info.region ?? '未配置')+'</b></div><div><span>业务空间</span><b>'+x(info.workspace || '未配置')+'</b></div><div><span>API Key</span><b>'+x(current)+'</b></div><div><span>配置来源</span><b>'+x(info.source ?? '未读取')+'</b></div></div>' +
-    ['text','image','video','speech'].map(key => '<div class="model-row"><span>'+x({text:'文字',image:'图片',video:'视频',speech:'语音'}[key])+'</span><code>'+x(models[key] ?? '未配置')+'</code></div>').join('') +
+    ['text','vision','image','video','speech'].map(key => '<div class="model-row"><span>'+x({text:'文字',vision:'视觉读图',image:'图片',video:'视频',speech:'语音'}[key])+'</span><code>'+x(models[key] ?? '未配置')+'</code></div>').join('') +
     '<div class="model-row"><span>深度思考</span><code>' + x(info.text_thinking === false ? '关闭' : '开启') + '</code></div>' +
     '<div class="model-voice-row"><span>音色</span><b>中文 '+x(voiceState(info.voices?.['zh-CN']))+' · 英文 '+x(voiceState(info.voices?.en))+' · 泰语 '+x(voiceState(info.voices?.th))+'</b></div>' +
     '<div class="model-cost-row"><span>费用单价</span><b>' + [['text_input_per_1k','输入 Token/千'],['text_output_per_1k','输出 Token/千'],['image_each','图片/次'],['video_second','视频/秒'],['speech_character','配音/字']].map(([key,name]) => name + '：' + (Number.isFinite(info.pricing?.[key]) ? '¥' + info.pricing[key] : '未配置')).join(' · ') + '</b></div>' +
@@ -1381,6 +2255,7 @@ function modelConfigPage() {
       label('服务地域',select('region',[option('cn-beijing','北京',info.region === 'cn-beijing'),option('ap-southeast-1','新加坡',info.region === 'ap-southeast-1')])) +
       label('业务空间 ID',input('workspace',info.workspace ?? '')) +
       label('文字模型',input('text',models.text ?? 'qwen3.8-flash')) +
+      label('视觉读图模型',input('vision',models.vision ?? 'qwen3-vl-plus')) +
       label('图片模型',input('image',models.image ?? 'qwen-image-3.0-pro')) +
       '</div><div class="grid">' + label('视频模型',input('video',models.video ?? 'wan3.0-video')) +
       label('语音模型',input('speech',models.speech ?? 'qwen-audio-3.1-tts-flash')) +
@@ -1398,7 +2273,7 @@ function modelConfigPage() {
       row(button('保存模型配置',async el=>{
         const f=getForm(el)
         const result=await api(base()+'/model-config','POST',{
-          region:f.get('region'),workspace:f.get('workspace'),text:f.get('text'),image:f.get('image'),video:f.get('video'),speech:f.get('speech'),
+          region:f.get('region'),workspace:f.get('workspace'),text:f.get('text'),vision:f.get('vision'),image:f.get('image'),video:f.get('video'),speech:f.get('speech'),
           voice_zh:f.get('voice_zh'),voice_en:f.get('voice_en'),voice_th:f.get('voice_th'),api_key:f.get('api_key'),
           text_input_per_1k:f.get('text_input_per_1k'),text_output_per_1k:f.get('text_output_per_1k'),
           image_each:f.get('image_each'),video_second:f.get('video_second'),speech_character:f.get('speech_character'),
@@ -1462,7 +2337,7 @@ function nextAction() {
   else if (!active(1)) {
     destination='story'
     if (idea?.status === 'pending_review') {title='选择创意方向';detail=ops ? '比较候选，选择一个或填写意见退回。' : '等待运营选择创意方向。';canAct=ops}
-    else {title='准备创意方向';detail=director ? (!cur('characters') ? '先填写两位主角，保存后生成创意。' : '生成创意，检查或修改后提交运营选择。') : '等待编导准备创意并提交。';canAct=director}
+    else {title='准备创意方向';detail=director ? (!cur('characters') ? '进入创意页面，使用 AI 根据 Brief 准备角色和创意。' : '生成创意，检查或修改后提交运营选择。') : '等待编导准备创意并提交。';canAct=director}
   } else if (!active(2)) {
     destination='story'
     if (script?.status === 'pending_review') {title='审核剧本';detail=ops ? '阅读剧本，通过或填写意见退回。' : '等待运营审核剧本。';canAct=ops}
@@ -1496,8 +2371,16 @@ function nextAction() {
 function runningJobsNotice() {
   const pending=Object.values(project.jobs).filter(j => ['queued','running','awaiting_query'].includes(j.state))
   if (!pending.length) return ''
-  const unknown=pending.filter(j => j.state === 'awaiting_query').length
-  return '<div class="job-notice"><span>'+x('有 '+pending.length+' 个任务正在处理或等待查询。'+(unknown ? ' 其中 '+unknown+' 个需要查询原任务，请勿重复提交。' : ' 完成后刷新项目查看结果。'))+'</span>' + button('刷新状态',refreshProject,'small') + button('查看任务',() => switchTab('jobs'),'small ghost') + '</div>'
+  const executing=pending.filter(j => ['queued','running'].includes(j.state))
+  const queryable=pending.filter(j => j.state === 'awaiting_query' && j.query_available)
+  const visible=[...executing,...queryable]
+  if (!visible.length) return ''
+  const summary=[
+    executing.length ? executing.length+' 个正在处理' : '',
+    queryable.length ? queryable.length+' 个结果未知但可查询' : '',
+  ].filter(Boolean).join('，')
+  const next=queryable.length ? '请查询原任务后再决定是否重试。' : '完成后刷新项目查看结果。'
+  return '<div class="job-notice"><span>'+x('当前有 '+summary+'。'+next)+'</span>' + button('刷新状态',refreshProject,'small') + button('查看任务',() => switchTab('jobs'),'small ghost') + '</div>'
 }
 function tabRequirement(tabName) {
   const brief = cur('brief')
@@ -1518,10 +2401,15 @@ function projectPage() {
   const panel = { brief:briefPage, story:storyPage, assets:assetsPage, shots:shotPage, language:languagePage, delivery:deliveriesPage, jobs:jobsPage, models:modelConfigPage, team:teamPage }[tab]
   const highlighted = currentRoute ? card('<div class="spread"><h2>通知对应版本</h2>' + tag(currentRoute.status) + '</div>' + version(currentRoute) + note(currentRoute) +
     show(currentRoute.data,'查看对应产物') + (currentRoute.type === 'delivery' ? video(base()+'/deliveries/'+encoded(currentRoute.ref)+'/preview','通知对应成片') : '')) : ''
-  const feedback = is('owner') ? card('<h2>给编导反馈</h2>' + form('feedback',
+  const feedbackTypes = { story:['concept','script'], assets:['storyboard'], shots:['storyboard','cut'], language:['language'], delivery:['delivery'] }
+  const feedbackArtifacts = Object.values(project.artifacts).filter(a => (feedbackTypes[tab] ?? []).includes(a.type) && (!a.language || a.language === language)).reverse()
+  const feedback = is('operations') && feedbackArtifacts.length ? card('<details><summary>运营给编导反馈</summary><p class="muted">选择要反馈的版本并填写意见。需要选择或退回待确认的创意、剧本和成片时，请使用对应版本里的确认按钮。</p>' + form('feedback',
+    label('反馈版本',select('ref',feedbackArtifacts.map(a => option(a.ref, ({concept:'创意方向',script:'完整剧情剧本',storyboard:'分镜脚本',cut:'画面与接镜',language:'语言素材',delivery:'成片'}[a.type] ?? a.type) + ' · ' + a.ref)))) +
+    label('反馈意见',area('note','')) + button('发送给编导',el => write('feedback',Object.fromEntries(getForm(el))),'small')) + '</details>') : ''
+  const ownerFeedback = session.role === 'owner' ? card('<details><summary>负责人业务反馈</summary>' + form('owner-feedback',
     label('产物版本',select('ref',[option('','项目整体'), ...Object.values(project.artifacts).reverse().map(a => option(a.ref,a.ref))])) +
-    label('意见',area('note','')) + button('发送项目反馈',el => write('feedback',Object.fromEntries(getForm(el))),'small'))) : ''
-  const feedbackHistory = project.feedback?.length ? card('<div class="spread"><h2>负责人反馈</h2><span class="tag">运营与编导可见</span></div><div class="list">' +
+    label('意见',area('note','')) + button('发送业务反馈',el => write('feedback',Object.fromEntries(getForm(el))),'small')) + '</details>') : ''
+  const feedbackHistory = project.feedback?.length ? card('<div class="spread"><h2>项目反馈</h2><span class="tag">项目成员可见</span></div><div class="list">' +
     project.feedback.slice().reverse().map(item => '<div class="list-item"><div class="spread"><b>' + x(actorName(item.actor)) + '</b><small>' + x(new Date(item.at).toLocaleString('zh-CN')) + '</small></div><p class="text">' + x(item.note) + '</p><small>' + x(item.ref ? '对应版本 ' + item.ref : '项目整体意见') + '</small></div>').join('') + '</div>') : ''
   const series = project.episode?.series_id ?? project.id
   const episodes = projects.filter(item => item.series_id === series).sort((a,b) => a.number - b.number)
@@ -1561,45 +2449,11 @@ function projectPage() {
     agentAdvice(tab === 'story' ? [cur('script')?.ref, cur('concept')?.ref].filter(Boolean) : tab === 'assets' || tab === 'shots' ? [cur('storyboard')?.ref].filter(Boolean) : tab === 'language' ? [cur('language',language)?.ref].filter(Boolean) : tab === 'delivery' ? [cur('delivery',language)?.ref].filter(Boolean) : []) +
     highlighted +
     (readOnlyStage ? '<section class="completed-lock"><b>项目已完成，当前内容只读。</b><span>如需修改这一阶段，会重开后续确认并产生新版本；已有成片和历史文件继续保留。</span>' +
-      (canRequestEdit ? button('进入修改模式',()=>{
-        if (!confirm('进入修改模式后，保存改动会重开后续确认。已有历史文件和成片不会删除。继续吗？')) return false
+      (canRequestEdit ? button('进入修改模式',async ()=>{
+        if (!await confirmAction('进入修改模式后，保存改动会重开后续确认。已有历史文件和成片不会删除。继续吗？')) return false
         completedEdit = true
       },'small') : '') + '</section>' : '') +
-    '<div id="workspace-panel" role="tabpanel" aria-labelledby="workspace-tab-'+tab+'"'+(readOnlyStage?' class="completed-readonly" inert':'')+'>' + (lock ? lockedTabCard(tab,lock) : panel()) + '</div>' + feedbackHistory + feedback
-}
-function mountLayoutEditors() {
-  const ns='http://www.w3.org/2000/svg'
-  for(const form of root.querySelectorAll('form[id^="layout-"]')) {
-    const svg=form.querySelector('svg.layout-editor'); if(!svg) continue
-    const fields=name=>form.elements.namedItem(name), value=name=>Number(fields(name)?.value)
-    const node=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,String(v));if(text)e.textContent=text;svg.append(e);return e}
-    const draw=()=>{
-      svg.replaceChildren(); node('rect',{x:0,y:0,width:10,height:8,fill:'#f7f4eb',stroke:'#5c5667','stroke-width':'.04'})
-      for(const prefix of ['object','object_1','object_2','object_3']){
-        if(prefix!=='object' && !fields(prefix+'_name')?.value.trim())continue
-        const ox=value(prefix+'_x'),oy=value(prefix+'_y'),w=value(prefix+'_w'),h=value(prefix+'_h')
-        node('rect',{x:ox-w/2,y:8-oy-h/2,width:w,height:h,fill:'#ded5c1',stroke:'#594e40','stroke-width':'.05','data-drag':prefix})
-        node('text',{x:ox,y:8-oy,'text-anchor':'middle','font-size':'.28',fill:'#302a24','pointer-events':'none'},fields(prefix+'_name')?.value || '固定物')
-      }
-      for(let i=0;fields('person_'+i+'_start_x');i++){
-        const x1=value('person_'+i+'_start_x'),y1=value('person_'+i+'_start_y'),x2=value('person_'+i+'_end_x'),y2=value('person_'+i+'_end_y')
-        const vx=fields('person_'+i+'_via_x')?.value,vy=fields('person_'+i+'_via_y')?.value
-        const points=[[x1,8-y1],...(vx!=='' && vy!=='' ? [[Number(vx),8-Number(vy)]] : []),[x2,8-y2]]
-        node('polyline',{points:points.map(p=>p.join(',')).join(' '),fill:'none',stroke:i?'#586dc7':'#d04747','stroke-width':'.07','stroke-dasharray':'.15 .1'})
-        for(const [part,x,y] of [['start',x1,y1],['end',x2,y2],...(vx!=='' && vy!=='' ? [['via',Number(vx),Number(vy)]] : [])]){
-          node('circle',{cx:x,cy:8-y,r:'.22',fill:i?'#586dc7':'#d04747',stroke:'white','stroke-width':'.04','data-drag':'person_'+i+'_'+part})
-          node('text',{x:x,y:8-y-.32,'text-anchor':'middle','font-size':'.23',fill:'#302a24','pointer-events':'none'},(i+1)+(part==='start'?'起':part==='end'?'终':'经'))
-        }
-      }
-      const cx=value('camera_x'),cy=value('camera_y');node('circle',{cx,cy:8-cy,r:'.24',fill:'#18825a','data-drag':'camera'})
-      node('text',{x:cx,y:8-cy-.32,'text-anchor':'middle','font-size':'.23',fill:'#155d42','pointer-events':'none'},'机位')
-    }
-    let dragging=null
-    svg.addEventListener('pointerdown',e=>{const name=e.target.dataset.drag;if(!name)return;dragging=name;svg.setPointerCapture(e.pointerId);e.preventDefault()})
-    svg.addEventListener('pointermove',e=>{if(!dragging)return;const r=svg.getBoundingClientRect(),x=Math.max(0,Math.min(10,(e.clientX-r.left)/r.width*10)),y=Math.max(0,Math.min(8,8-(e.clientY-r.top)/r.height*8)); fields(dragging+'_x').value=x.toFixed(1);fields(dragging+'_y').value=y.toFixed(1);draw()})
-    svg.addEventListener('pointerup',()=>{dragging=null});svg.addEventListener('pointercancel',()=>{dragging=null})
-    form.addEventListener('input',draw); draw()
-  }
+    '<div id="workspace-panel" role="tabpanel" aria-labelledby="workspace-tab-'+tab+'"'+(readOnlyStage?' class="completed-readonly" inert':'')+'>' + (lock ? lockedTabCard(tab,lock) : panel()) + '</div>' + feedbackHistory + feedback + ownerFeedback
 }
 function mountWaveforms() {
   const Context = window.AudioContext || window.webkitAudioContext
@@ -1741,7 +2595,6 @@ function mountShotArrangement() {
     const command = event.target.closest('[data-shot-command]')?.dataset.shotCommand
     if (!command) return
     event.preventDefault()
-    if (busy) return
     if (command === 'add') {
       const newCard = template.content.firstElementChild.cloneNode(true)
       const largest = cards().reduce((max, card) => {
@@ -1805,7 +2658,7 @@ function mountShotArrangement() {
     }
     const card = event.target.closest('[data-shot-card]')
     if (command === 'delete') {
-      if (!confirm('删除这条镜头草稿？保存前不会影响已确认版本；已有视频文件仍会保留。')) return
+      if (!await confirmAction('删除这条镜头草稿？保存前不会影响已确认版本；已有视频文件仍会保留。')) return
       const adjacent = card.nextElementSibling || card.previousElementSibling
       card.remove()
       renumber()
@@ -1881,9 +2734,19 @@ function restoreForms() {
       if (el.type === 'checkbox' || el.type === 'radio') el.checked=item.checked
       else if (el.tagName !== 'SELECT' || [...el.options].some(opt => opt.value === item.value)) el.value=item.value
     })
-    for (const picker of form.querySelectorAll('.asset-picker')) { const selected=picker.querySelector('select')?.value, preview=picker.querySelector('.asset-picker-preview'); if (preview) { const changed=selected && selected!==preview.dataset.currentRef; preview.hidden=!changed; if (changed) preview.src=media(selected) } }
+    for (const picker of form.querySelectorAll('.asset-picker')) { const selected=picker.querySelector('select')?.value, preview=picker.querySelector('.asset-picker-preview'); if (preview) { preview.hidden=!selected; if (selected) preview.src=media(selected) } }
   }
+  updateBriefInputMode()
   updateDraftIndicator()
+}
+function updateBriefInputMode() {
+  const form = document.querySelector('#brief-editor')
+  if (!form) return
+  const mode = form.elements.brief_input_mode?.value
+  for (const section of form.querySelectorAll('[data-brief-input]')) section.hidden = section.dataset.briefInput !== mode
+  const preview = form.querySelector('[data-brief-script-preview]')
+  const text = project.assets[form.elements.source?.value]?.text
+  if (preview) { preview.textContent = text ?? ''; preview.hidden = !text }
 }
 const inboxSignature = list => JSON.stringify((list ?? []).map(item => [item.id,item.read_at,item.closed_at]))
 const projectListSignature = list => JSON.stringify((list ?? []).map(item => [item.id,item.updated,item.task_state?.stage,item.task_state?.action,item.task_state?.my_turn]))
@@ -1891,7 +2754,7 @@ function editorActive() {
   return formDrafts.size > 0 || Boolean(document.activeElement?.closest?.('form input, form textarea, form select'))
 }
 async function pollLiveState() {
-  if (!session || busy || liveRefreshBusy || document.visibilityState === 'hidden') return
+  if (!session || liveRefreshBusy || document.visibilityState === 'hidden') return
   liveRefreshBusy = true
   try {
     if (view === 'project' && project) {
@@ -1902,10 +2765,12 @@ async function pollLiveState() {
         (nextUsage && JSON.stringify({ ...nextUsage, generated_at:null }) !== JSON.stringify({ ...usageOverview, generated_at:null }))
       project = nextProject
       inbox = nextInbox
+      watchPendingProjectJobs()
+      updateCharacterReferences()
       if (nextUsage) usageOverview = nextUsage
       if (changed) {
         liveUpdatePending = true
-        if (!editorActive()) { liveUpdatePending = false; render() }
+        if (!editorActive() && !activeInvocations.size) { liveUpdatePending = false; render() }
       }
     } else if (view === 'projects' || view === 'inbox') {
       const [nextProjects, nextInbox] = await Promise.all([api('/api/projects'), api('/api/notifications')])
@@ -1914,7 +2779,7 @@ async function pollLiveState() {
       inbox = nextInbox
       if (changed) {
         liveUpdatePending = true
-        if (!editorActive()) { liveUpdatePending = false; render() }
+        if (!editorActive() && !activeInvocations.size) { liveUpdatePending = false; render() }
       }
     }
   } catch {}
@@ -1944,42 +2809,52 @@ function render() {
     if (expanded.has(disclosureKey(summary))) summary.parentElement.open = true
   }
   restoreForms()
-  mountLayoutEditors()
+  updateGenerationClocks()
   mountShotArrangement()
   mountWaveforms()
 }
 async function invoke(target) {
-  if (busy || !target || target.disabled) return
+  if (!target || target.disabled) return
   const fn = actions.get(target.dataset.action)
   if (!fn) return
-  busy = true
+  const invocation = ++invocationSerial
+  activeInvocations.add(invocation)
   target.disabled = true
   target.setAttribute('aria-busy','true')
   const formKey = target.closest('form') ? draftKey(target.closest('form')) : null
   const countBefore = writeCount
-  try { if (await fn(target) !== false) { if (formKey && writeCount !== countBefore && /保存|提交|绑定|选用|上传并/.test(target.textContent)) clearFormDraft(target.closest('form')); render() } }
+  try { if (await fn(target) !== false) { if (formKey && writeCount !== countBefore && /保存|提交|绑定|选用|采用|退回|上传并/.test(target.textContent)) clearFormDraft(target.closest('form')); render() } }
   catch (error) { flash(error.message,true,error.field) }
-  finally { busy = false; target.disabled = false; target.removeAttribute('aria-busy') }
+  finally {
+    activeInvocations.delete(invocation)
+    target.disabled = false
+    target.removeAttribute('aria-busy')
+    if (!activeInvocations.size && liveUpdatePending && !editorActive()) {
+      liveUpdatePending = false
+      render()
+    }
+  }
 }
 root.addEventListener('input',event => {
   event.target.removeAttribute?.('aria-invalid')
   rememberForm(event.target.closest('form'))
 })
 root.addEventListener('change',event => {
+  if (['brief_input_mode', 'source'].includes(event.target.name)) updateBriefInputMode()
   rememberForm(event.target.closest('form'))
   const picker=event.target.closest('.asset-picker'), preview=picker?.querySelector('.asset-picker-preview')
-  if (preview && event.target.tagName === 'SELECT') { const changed=event.target.value && event.target.value!==preview.dataset.currentRef; preview.hidden=!changed; if (changed) preview.src=media(event.target.value) }
+  if (preview && event.target.tagName === 'SELECT') { preview.hidden=!event.target.value; if (event.target.value) preview.src=media(event.target.value) }
 })
 root.addEventListener('click',event => invoke(event.target.closest('button[data-action]')))
 root.addEventListener('submit',event => { event.preventDefault(); invoke(event.target.querySelector('button[data-action]')) })
 root.addEventListener('focusout',() => setTimeout(() => {
-  if (liveUpdatePending && !busy && !editorActive()) { liveUpdatePending = false; render() }
+  if (liveUpdatePending && !activeInvocations.size && !editorActive()) { liveUpdatePending = false; render() }
 },0))
 root.addEventListener('keydown',event => {
   if (!['ArrowLeft','ArrowRight'].includes(event.key)) return
   const current = event.target.closest('[role="tab"]')
   if (!current) return
-  const items = [...root.querySelectorAll('.tabs [role="tab"]')]
+  const items = [...current.closest('[role="tablist"]').querySelectorAll('[role="tab"]')]
   const index = items.indexOf(current)
   if (index < 0) return
   event.preventDefault()

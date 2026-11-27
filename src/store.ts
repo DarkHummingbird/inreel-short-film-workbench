@@ -38,6 +38,7 @@ export type Project = {
   localized_selected?: Record<string, Record<string, string>>,
   jobs: Record<string, any>, requests: Record<string, any>, counters: Record<string, number>, feedback: any[],
   billing?: any[],
+  brief_dispatch?: { brief_ref: string, status: string, step: string, jobs: Record<string, string>, retry_jobs?: Record<string, string>, replace_characters_ref?: string | null, expected_concept_ref?: string | null, error?: string },
   episode?: Episode, wardrobes?: Record<string, Wardrobe>
   join_reviews?: Record<string, any>
 }
@@ -68,7 +69,7 @@ export function createProject(title: string, operator: string, members: Partial<
   }
 }
 export function role(p: Project, account: string, expected?: Role): Role {
-  const member = (Object.keys(p.members) as Role[]).find(key => p.members[key] === account)
+  const member = expected && p.members[expected] === account ? expected : (Object.keys(p.members) as Role[]).find(key => p.members[key] === account)
   check(member && (!expected || expected === member), expected ? '当前账号没有此操作权限' : '只有项目成员可访问', undefined, 403, 'forbidden')
   return member
 }

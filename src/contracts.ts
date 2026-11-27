@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import Ajv from 'ajv/dist/2020.js'
 import { array, canonical, check, clean, hash, integer } from './common.ts'
+import { layoutClearanceProblems } from './scene-layout.ts'
 
 const read = (path: string) => readFileSync(new URL('../contracts/' + path, import.meta.url), 'utf8')
 const registry = JSON.parse(read('agent-registry.json'))
@@ -52,6 +53,7 @@ export function validateStoryboard(story: any, script: any) {
   let duration = 0
   for (const [i, shot] of story.shots.entries()) {
     check(/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(shot.shot_id) && shot.order === i + 1 && integer(shot.duration_ms, 1), '镜头顺序、编号或时长无效', 'shots/' + i)
+    check(/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(shot.scene_group_id), '每个镜头都必须指定稳定的场景组', shot.shot_id + '/scene_group_id')
     check(shot.beat_ids.every((key: string) => beats.has(key)) && shot.character_ids.every((key: string) => characters.has(key)), '镜头引用了未知节拍或角色', shot.shot_id)
     const lines = shot.beat_ids.flatMap((key: string) => (beats.get(key) as any).dialogue)
     for (const line of shot.dialogue) check(lines.some((source: any) => same(source, line)), '对白需引用当前已确认剧本', shot.shot_id + '/' + line.line_id)
@@ -79,6 +81,16 @@ export function validateAgent(name: string, input: any, output: any, project?: a
   }
   if (output.status !== 'ok') return
   const result = output.result
+  if (name === 'producer') {
+    const people = result.proposed_characters
+    for (const person of people) {
+      const proposedName = clean(person.name)
+      check(!/^(?:主角|角色|人物|女主|男主|person|character)[\s_\-]*[一二两123１２]+$/i.test(proposedName) &&
+        !/(?:女性|男性|女人|男人|女孩|男孩|女士|先生)$/.test(proposedName),
+      '角色姓名是身份描述，请重新生成具体姓名', 'proposed_characters/name')
+    }
+    if (people.length > 1) unique(people, 'name')
+  }
   if (name === 'director') {
     check(result.stage === input.next_checkpoint && result.target_language === input.target_language, '导演建议的阶段或语种与当前请求不一致', 'target_language')
     const actor = input.next_checkpoint === 6 ? (input.delivery_reviewer ?? 'operations') : [1, 2].includes(input.next_checkpoint) ? 'operations' : 'director'
@@ -98,8 +110,60 @@ export function validateAgent(name: string, input: any, output: any, project?: a
   if (name === 'storyboard') validateStoryboard(result, input.approved_script)
   if (name === 'art') {
     check(result.mode === input.mode, '美术任务模式不匹配', 'mode')
-    unique(result.reference_map, 'character_id')
-    check(result.reference_map.every((item: any) => input.character_references.some((source: any) => same(source, item))), '参考图映射不属于本次输入', 'reference_map')
+    if (input.mode === 'layout') {
+      const layout = result.layout
+      check(layout.room.width === 10 && layout.room.height === 8, '场景布局必须使用 10×8 坐标系', 'layout/room')
+      check(layout.shots.length === input.layout_context.shots.length && layout.shots.every((shot: any) => input.layout_context.shots.some((source: any) => source.shot_id === shot.shot_id)), '场景布局遗漏了组内镜头', 'layout/shots')
+      unique(layout.objects, 'object_id')
+      unique(layout.clearance_zones, 'zone_id')
+      let corrected = 0
+      const clamp = (value: number, min: number, max: number) => {
+        const next = Math.max(min, Math.min(max, Number(value)))
+        if (next !== value) corrected++
+        return next
+      }
+      for (const object of layout.objects) {
+        object.w = clamp(object.w, 0.1, 10)
+        object.h = clamp(object.h, 0.1, 8)
+        object.x = clamp(object.x, object.w / 2, 10 - object.w / 2)
+        object.y = clamp(object.y, object.h / 2, 8 - object.h / 2)
+      }
+      const clearanceProblems = layoutClearanceProblems(layout)
+      check(!clearanceProblems.length, clearanceProblems[0], 'layout/clearance_zones')
+      for (const shot of layout.shots) {
+        check(shot.characters.every((person: any) => input.characters.some((source: any) => source.character_id === person.character_id)), '镜头动线引用了未知人物', shot.shot_id)
+        shot.camera.x = clamp(shot.camera.x, 0, 10)
+        shot.camera.y = clamp(shot.camera.y, 0, 8)
+        for (const person of shot.characters) {
+          for (const key of ['start_x','via_x','end_x']) if (person[key] != null) person[key] = clamp(person[key], 0, 10)
+          for (const key of ['start_y','via_y','end_y']) if (person[key] != null) person[key] = clamp(person[key], 0, 8)
+        }
+      }
+      const door = layout.objects.find((object: any) => object.kind === 'door')
+      const forward: Record<string, [number, number]> = { N:[0,1], S:[0,-1], E:[1,0], W:[-1,0] }
+      if (door) for (const shot of layout.shots) {
+        const source = input.layout_context.shots.find((entry: any) => entry.shot_id === shot.shot_id)
+        const looksAtDoor = /门|门口|入口/.test(String(source?.camera ?? ''))
+        const [fx, fy] = forward[shot.camera.facing]
+        const dx = door.x - shot.camera.x, dy = door.y - shot.camera.y
+        if (looksAtDoor && fx * dx + fy * dy <= 0) output.issues.push({
+          code:'camera_target_conflict',
+          message:'机位声称朝门，但门位于镜头朝向的反方向；N=+y、S=-y、E=+x、W=-x。',
+          field:'layout/shots/' + shot.shot_id + '/camera',
+          shot_id:shot.shot_id,
+        })
+      }
+      if (corrected) output.issues.push({ code:'layout_corrected', message:'已自动修正 '+corrected+' 个越界坐标，请在俯视图中复核固定物位置。', field:'layout', shot_id:null })
+    } else if (input.mode === 'prop_plan') {
+      unique(result.props, 'prop_id')
+      for (const prop of result.props) {
+        check(prop.shot_ids.every((shotId: string) => input.prop_context.shots.some((shot: any) => shot.shot_id === shotId)), '道具引用了组外镜头', prop.prop_id)
+        check(prop.needs_generation === (prop.category === 'story_prop'), '道具分类与是否生成不一致', prop.prop_id)
+      }
+    } else {
+      unique(result.reference_map, 'character_id')
+      check(result.reference_map.every((item: any) => input.character_references.some((source: any) => same(source, item))), '参考图映射不属于本次输入', 'reference_map')
+    }
   }
   if (name === 'vfx') {
     check(input.capabilities.first_frame && result.first_frame_ref === input.keyframe_ref && (!project || project.assets[result.first_frame_ref]?.kind === 'image'), '首帧必须是本项目已选关键帧', 'first_frame_ref')

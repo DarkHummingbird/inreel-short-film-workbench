@@ -91,6 +91,11 @@ function usableShotReference(asset: any, kind: 'location'|'prop', current?: stri
   if (asset.reference_kind) return asset.reference_kind === kind
   return Boolean(current && asset.ref === current && asset.source === 'upload')
 }
+function propReferenceId(p: Project, asset: any) {
+  if (asset?.prop_id) return asset.prop_id
+  const sourceJob = asset?.job_id ? p.jobs[asset.job_id] : null
+  return sourceJob?.plan.task === 'prop_reference' ? sourceJob.plan.input?.prop_id ?? null : null
+}
 export function sameShotInputs(p: Project, previousRef: string, boardRef: string, shotId: string) {
   if (previousRef === boardRef) return true
   const previous = p.artifacts[previousRef]?.data
@@ -120,9 +125,20 @@ function reviewFitsBoard(p: Project, asset: any, boardRef: string, shotId: strin
   }
   return canonical(boundaries(review.board_ref)) === canonical(boundaries(boardRef))
 }
-const shotFields = ['purpose', 'scene', 'framing', 'camera', 'start_state', 'action', 'end_state', 'continuity', 'duration_ms']
+const shotFields = ['purpose', 'scene', 'scene_group_id', 'framing', 'camera', 'start_state', 'action', 'end_state', 'continuity', 'duration_ms']
 const keyframeFields = ['scene', 'framing', 'start_state', 'location', 'prop', 'wardrobe', 'layout']
 const observationCategories = ['identity', 'wardrobe', 'action', 'continuity', 'prop', 'dialogue', 'emotion', 'other']
+const stableSceneGroupId = (value: string) => {
+  let digest = 2166136261
+  for (const character of value) digest = Math.imul(digest ^ character.codePointAt(0)!, 16777619)
+  return 'scene_' + (digest >>> 0).toString(36)
+}
+const inferSceneGroupId = (shot: any) => clean(shot?.scene_group_id) ||
+  stableSceneGroupId(clean(shot?.scene).split(/[·，,；;]/)[0].trim() || clean(shot?.shot_id))
+const migrateSceneGroups = (content: any) => {
+  content.shots = (content.shots ?? []).map((shot: any) => ({ ...shot, scene_group_id: inferSceneGroupId(shot) }))
+  return content
+}
 
 function arrangeShots(p: Project, actor: string, body: any) {
   const board = current(p, 'storyboard')
@@ -167,7 +183,7 @@ function arrangeShots(p: Project, actor: string, body: any) {
     const dialogue = beatIds.flatMap((id: string) => (beats.get(id) as any).dialogue)
     return {
       shot_id: shotId, order: index + 1, beat_ids: beatIds, purpose: text('purpose'),
-      character_ids: characterIds, scene: text('scene'), framing: text('framing'), camera: text('camera'),
+      character_ids: characterIds, scene: text('scene'), scene_group_id: inferSceneGroupId(entry), framing: text('framing'), camera: text('camera'),
       start_state: text('start_state'), action: text('action'), end_state: text('end_state'),
       continuity: text('continuity'), duration_ms: duration, dialogue,
     }
@@ -255,12 +271,14 @@ function editShot(p: Project, actor: string, body: any) {
     if (field === 'location' || field === 'prop' || field === 'layout') {
       check(data.production && typeof value === 'string' && p.assets[value]?.kind === 'image', '请选择本项目的参考图', field)
       const references = data.production[shot.shot_id] ??= {}
-      if (field === 'layout') check(p.assets[value].reference_kind === 'layout' && p.assets[value].source_location === references.location && p.assets[value].layout_spec?.confirmed, '请选择基于当前场景且已确认的俯视调度图', 'layout')
+      if (field === 'layout') {
+        const asset=p.assets[value], group=inferSceneGroupId(shot)
+        check(asset.reference_kind === 'layout' && (asset.scene_group_id ? asset.scene_group_id === group : asset.source_location === references.location) && asset.layout_spec?.confirmed, '请选择同一场景组的已确认俯视布局', 'layout')
+      }
       else check(usableShotReference(p.assets[value], field, references[field]), '请选择该镜头对应类型的场景或道具图', field)
       if (references[field] !== value) {
         changes[field] = { before: references[field] ?? null, after: value }
         references[field] = value
-        if (field === 'location' && references.layout) delete references.layout
       }
       continue
     }
@@ -493,13 +511,13 @@ export function apply(p: Project, actor: string, action: string, body: any) {
     return review
   }
   if (action === 'feedback') {
-    role(p, actor, 'owner')
+    check(actorRole === 'operations' || actorRole === 'owner', '只有运营或负责人可以提交反馈', undefined, 403, 'forbidden')
     const note = clean(body.note)
     check(note && (!body.ref || p.artifacts[body.ref]), '需要意见和有效的产物引用', 'note')
-    const item = { actor, note, ref: body.ref ?? null, at: now() }
+    const item = { actor, role: actorRole, note, ref: body.ref ?? null, at: now() }
     p.feedback.push(item)
-    notify(p, p.members.director, actor, 'owner_feedback', item.ref, null, note)
-    if (p.members.operations !== p.members.director) notify(p, p.members.operations, actor, 'owner_feedback', item.ref, null, note)
+    notify(p, p.members.director, actor, actorRole === 'operations' ? 'operations_feedback' : 'owner_feedback', item.ref, null, note)
+    if (actorRole === 'owner' && p.members.operations !== p.members.director) notify(p, p.members.operations, actor, 'owner_feedback', item.ref, null, note)
     return item
   }
   if (action === 'restore') {
@@ -526,6 +544,7 @@ export function apply(p: Project, actor: string, action: string, body: any) {
       const script = requireStep(p, 2)
       check(script.ref === source.upstream, '旧分镜基于已变化的剧本，请重新生成', 'ref')
       const { keyframes = {}, references = {}, production, join_checks, ...content } = clone(source.data)
+      migrateSceneGroups(content)
       schema('storyboard', 'output', { status:'ok', result:content, issues:[] })
       validateStoryboard(content, p.artifacts[script.artifact_ref].data)
       if (active(p, 3)) invalidate(p, 3)
@@ -666,7 +685,10 @@ export function apply(p: Project, actor: string, action: string, body: any) {
   if (action === 'characters') {
     const submitted = current(p, 'brief')
     conflict(submitted, '请先提交 Brief')
-    return put(p, actor, 'characters', characterCards(body.data), submitted.ref)
+    const data = characterCards(body.data)
+    const previous = current(p, 'characters')
+    if (previous?.upstream === submitted.ref && canonical(previous.data) === canonical(data)) return previous
+    return put(p, actor, 'characters', data, submitted.ref)
   }
   if (action === 'storyboard.arrange') return arrangeShots(p, actor, body)
   if (action === 'character.reference') {
@@ -777,6 +799,7 @@ export function apply(p: Project, actor: string, action: string, body: any) {
     if (type === 'storyboard') {
       const script = requireStep(p, 2)
       const { keyframes = {}, references: suppliedReferences, production: suppliedProduction, join_checks, ...content } = data
+      migrateSceneGroups(content)
       schema('storyboard', 'output', { status: 'ok', result: content, issues: [] })
       validateStoryboard(content, p.artifacts[script.artifact_ref].data)
       const inherited = sequelBindings(p, content.shots, p.artifacts[script.artifact_ref].data.characters)
@@ -799,9 +822,22 @@ export function apply(p: Project, actor: string, action: string, body: any) {
             check(usableShotReference(asset, kind, existing), '请选择对应类型的项目参考图', kind)
             bound[shotId][kind] = entry[kind]
           }
+          if (entry.props !== undefined) {
+            const props = object(entry.props, 'props')
+            check(Object.keys(props).length <= 20, '单个镜头绑定的道具参考过多', 'props')
+            bound[shotId].props = {}
+            for (const [propId, ref] of Object.entries(props)) {
+              const asset = p.assets[String(ref)]
+              check(/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(propId) && usableShotReference(asset, 'prop') &&
+                propReferenceId(p, asset) === propId, '道具参考与道具标识不匹配', 'props/' + propId)
+              bound[shotId].props[propId] = ref
+            }
+          }
           if (entry.layout) {
             const asset=p.assets[entry.layout]
-            check(asset?.kind === 'image' && asset.reference_kind === 'layout' && asset.source_location === entry.location && asset.layout_spec?.confirmed, '调度图必须基于当前场景并经确认', 'layout')
+            const shot=content.shots.find((item: any) => item.shot_id === shotId)
+            const group=inferSceneGroupId(shot)
+            check(asset?.kind === 'image' && asset.reference_kind === 'layout' && (asset.scene_group_id ? asset.scene_group_id === group : asset.source_location === entry.location) && asset.layout_spec?.confirmed, '调度图必须属于同一场景组并经确认', 'layout')
             bound[shotId].layout=entry.layout
           }
           if (entry.wardrobe !== undefined) {

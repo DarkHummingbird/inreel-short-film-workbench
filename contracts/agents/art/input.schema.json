@@ -54,10 +54,196 @@
       "enum": [
         "character",
         "keyframe",
+        "layout",
+        "prop_plan",
         "location",
         "prop",
         "location_view"
       ]
+    },
+    "scene_context": {
+      "type": "object",
+      "properties": {
+        "scene_group_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
+        },
+        "scene_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reuse_count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "usage": {
+          "enum": [
+            "one_off",
+            "multi_use"
+          ]
+        },
+        "shot_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
+          },
+          "minItems": 1
+        },
+        "master_views": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "overhead",
+              "entrance",
+              "primary",
+              "reverse"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "scene_group_id",
+        "scene_name",
+        "reuse_count",
+        "usage",
+        "shot_ids",
+        "master_views"
+      ],
+      "additionalProperties": false
+    },
+    "scene_view_role": {
+      "enum": [
+        "overhead",
+        "primary",
+        "entrance",
+        "reverse",
+        "left",
+        "right"
+      ]
+    },
+    "layout_context": {
+      "type": "object",
+      "properties": {
+        "scene_group_id": { "type": "string", "minLength": 1 },
+        "scene_name": { "type": "string", "minLength": 1 },
+        "coordinate_system": {
+          "const": "x: 0=left, 10=right; y: 0=south/bottom, 8=north/top; N=+y; S=-y; E=+x; W=-x"
+        },
+        "primary_view": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "asset_ref": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}@v[1-9][0-9]*$"
+                },
+                "prompt": { "type": "string", "minLength": 1 },
+                "composition": {
+                  "anyOf": [
+                    { "type": "string", "minLength": 1 },
+                    { "type": "null" }
+                  ]
+                }
+              },
+              "required": ["asset_ref", "prompt", "composition"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        },
+        "beats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "beat_id": { "type": "string", "minLength": 1 },
+              "scene": { "type": "string", "minLength": 1 },
+              "action": { "type": "string", "minLength": 1 },
+              "emotion": { "type": "string", "minLength": 1 }
+            },
+            "required": ["beat_id", "scene", "action", "emotion"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "shot_id": { "type": "string", "minLength": 1 },
+              "scene_group_id": { "type": "string", "minLength": 1 },
+              "scene": { "type": "string", "minLength": 1 },
+              "framing": { "type": "string", "minLength": 1 },
+              "camera": { "type": "string", "minLength": 1 },
+              "start_state": { "type": "string", "minLength": 1 },
+              "action": { "type": "string", "minLength": 1 },
+              "end_state": { "type": "string", "minLength": 1 },
+              "character_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 0, "maxItems": 2 }
+            },
+            "required": ["shot_id", "scene_group_id", "scene", "framing", "camera", "start_state", "action", "end_state", "character_ids"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": ["scene_group_id", "scene_name", "coordinate_system", "primary_view", "beats", "shots"],
+      "additionalProperties": false
+    },
+    "prop_context": {
+      "type": "object",
+      "properties": {
+        "beats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "beat_id": { "type": "string", "minLength": 1 },
+              "scene": { "type": "string", "minLength": 1 },
+              "action": { "type": "string", "minLength": 1 },
+              "emotion": { "type": "string", "minLength": 1 },
+              "dialogue": { "type": "array", "items": { "type": "string" }, "minItems": 0 }
+            },
+            "required": ["beat_id", "scene", "action", "emotion", "dialogue"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "shots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "shot_id": { "type": "string", "minLength": 1 },
+              "scene_group_id": { "type": "string", "minLength": 1 },
+              "scene": { "type": "string", "minLength": 1 },
+              "framing": { "type": "string", "minLength": 1 },
+              "start_state": { "type": "string", "minLength": 1 },
+              "action": { "type": "string", "minLength": 1 },
+              "end_state": { "type": "string", "minLength": 1 }
+            },
+            "required": ["shot_id", "scene_group_id", "scene", "framing", "start_state", "action", "end_state"],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": ["beats", "shots"],
+      "additionalProperties": false
+    },
+    "prop_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
+    },
+    "prop_shot_ids": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1,
+      "uniqueItems": true
     },
     "characters": {
       "type": "array",
@@ -151,6 +337,10 @@
             "scene": {
               "type": "string",
               "minLength": 1
+            },
+            "scene_group_id": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
             },
             "framing": {
               "type": "string",
@@ -280,12 +470,43 @@
         "properties": {
           "shot": {
             "type": "null"
-          },
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": { "const": "character" }
+        }
+      },
+      "then": {
+        "properties": {
           "characters": {
             "minItems": 1,
             "maxItems": 1
           }
         }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": { "const": "layout" }
+        }
+      },
+      "then": {
+        "required": ["layout_context"]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": { "const": "prop_plan" }
+        }
+      },
+      "then": {
+        "required": ["prop_context"]
       }
     }
   ]

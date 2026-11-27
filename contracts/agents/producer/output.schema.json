@@ -175,6 +175,7 @@
                   },
                   "name": {
                     "type": "string",
+                    "description": "人物具体姓名；已有姓名须保留，未提供时拟定候选姓名，不能使用身份或动作描述。",
                     "minLength": 1
                   },
                   "description": {

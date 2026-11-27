@@ -155,11 +155,13 @@ function projectTaskState(project: any, account: string) {
 
 export function createApp(store: Store = openStore(), passwords = demoPasswords, preparedPlan?: PreparedAgentPlan, transport?: typeof fetch) {
   const background = worker(store, preparedPlan, transport)
+  const inspectionEnabled = process.env.WORKBENCH_INSPECTION_MODE === '1'
   const profile = (account: string) => {
+    if (inspectionEnabled && account === 'inspector') return { name: '全流程检查', role: 'inspector' }
     const custom = store.user(account)
     return custom ? { name: custom.name, role: custom.role } : demoProfiles[account] ?? { name: account, role: '' }
   }
-  const hasRole = (account: string, expected: string) => profile(account).role === expected
+  const hasRole = (account: string, expected: string) => profile(account).role === expected || (inspectionEnabled && account === 'inspector' && expected === 'operations')
   const provisionMember = (value: any, expectedRole: string, createdBy: string) => {
     const data = typeof value === 'string' ? { account: value } : object(value, expectedRole)
     const account = clean(data.account)
@@ -178,7 +180,7 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
   }
   const app = createServer(async (req, res) => {
     res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+    res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; style-src-elem 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'")
     const method = req.method
     try {
       const parts = new URL(req.url!, 'http://localhost').pathname.split('/').filter(Boolean).map(decodeURIComponent)
@@ -263,6 +265,7 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
         check(title && title.length <= 120, '请输入项目名称', 'title')
         check(hasRole(account, 'operations'), '仅运营可创建项目', undefined, 403, 'forbidden')
         const members: any = {}
+        if (inspectionEnabled && account === 'inspector') Object.assign(members, { director:account, owner:account })
         const member_profiles: Record<string, { name: string; role: string }> = { [account]: profile(account) }
         for (const roleName of ['director','owner'] as const) {
           const value = body.members?.[roleName]
@@ -344,6 +347,50 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
         const body = await json(req)
         return send(res, 200, previewJob(project, account, body))
       }
+      if (item === 'prepare-initial-prompts' && method === 'POST') {
+        role(project, account, 'director')
+        check(active(project, 2), '请先确认剧情剧本', 'script')
+        background.preparePromptJobs(projectId, 'script')
+        if (current(project, 'storyboard')) background.preparePromptJobs(projectId, 'storyboard')
+        return send(res, 202, { ok:true })
+      }
+      if (item === 'brief-dispatch' && method === 'POST') {
+        const body = await json(req)
+        check(!realEnabled() || body.auto_dispatch === true, '真实模型自动派工需要明确确认费用', 'auto_dispatch')
+        const result = store.mutate(projectId, account, 'brief.dispatch', body, String(req.headers['idempotency-key'] || ''), p => {
+          role(p, account, 'director')
+          const brief = current(p, 'brief')
+          check(brief, '请先提交 Brief', 'brief')
+          if (body.regenerate === true) {
+            check(!realEnabled(), '请使用真实模型的正常重试流程', 'regenerate')
+            check(!p.brief_dispatch || p.brief_dispatch.status !== 'running', '当前派工仍在进行', 'brief_dispatch', 409)
+            check(!active(p, 1) && (!current(p, 'concept') || ['draft','returned','needs_recheck'].includes(current(p, 'concept').status)), '请先处理已提交或已确认的创意版本', 'concept', 409)
+            p.brief_dispatch = { brief_ref:brief.ref, status:'running', step:'director', jobs:{},
+              replace_characters_ref:current(p, 'characters')?.ref ?? null, expected_concept_ref:current(p, 'concept')?.ref ?? null }
+            return p.brief_dispatch
+          }
+          if (p.brief_dispatch?.brief_ref === brief.ref) {
+            const flow = p.brief_dispatch
+            if (body.retry === true) {
+              check(flow.status === 'failed', '只有明确失败的任务可以重新尝试', 'brief_dispatch', 409)
+              const previous = flow.jobs[flow.step]
+              if (previous) {
+                flow.retry_jobs ??= {}
+                flow.retry_jobs[flow.step] = previous
+                delete flow.jobs[flow.step]
+              }
+              flow.status = 'running'
+              delete flow.error
+            }
+            return flow
+          }
+          check(!current(p, 'concept') && !current(p, 'characters'), '已有创意或角色草稿，请继续使用现有内容', 'brief')
+          p.brief_dispatch = { brief_ref:brief.ref, status:'running', step:'director', jobs:{} }
+          return p.brief_dispatch
+        })
+        background.startBriefDispatch(projectId)
+        return send(res, 202, result)
+      }
       if (item === 'jobs' && detail && method === 'GET') {
         check(project.jobs[detail], '任务不存在', 'job', 404)
         return send(res, 200, publicJob(project.jobs[detail]))
@@ -400,16 +447,19 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
         const filename = decodeURIComponent(String(req.headers['x-filename'] || ''))
         const referenceKind = clean(req.headers['x-reference-kind'])
         const characterId = clean(req.headers['x-character-id'])
+        const propId = clean(req.headers['x-prop-id'])
         check(!referenceKind || ['location','prop'].includes(referenceKind), '参考图类型无效', 'reference_kind')
         check(!characterId || /^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(characterId), '人物参考标识无效', 'character_id')
+        check(!propId || (referenceKind === 'prop' && /^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(propId)), '道具参考标识无效', 'prop_id')
         check(!(referenceKind && characterId), '人物参考和场景/道具参考不能同时标记', 'reference_kind')
         const bytes = await readBody(req, uploadLimit)
         const expected_version = Number(req.headers['x-expected-version'])
         const asset = await upload(filename, bytes, kind)
-        const result = store.mutate(projectId, account, 'upload', { expected_version, kind, filename, sha256: asset.sha256, reference_kind:referenceKind || null, character_id:characterId || null }, key,
+        const result = store.mutate(projectId, account, 'upload', { expected_version, kind, filename, sha256: asset.sha256, reference_kind:referenceKind || null, character_id:characterId || null, prop_id:propId || null }, key,
           p => addAsset(p, account, { ...asset, language: kind === 'dubbing' ? 'th' : null,
             ...(referenceKind ? { purpose:'reference', reference_kind:referenceKind } : {}),
-            ...(characterId ? { purpose:'reference', character_id:characterId } : {}) }, kind === 'music' ? 'bgm' : kind))
+            ...(characterId ? { purpose:'reference', character_id:characterId } : {}),
+            ...(propId ? { prop_id:propId } : {}) }, kind === 'music' ? 'bgm' : kind))
         return send(res, 201, result)
       }
       const body = await json(req)
@@ -420,9 +470,14 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
         return send(res, 201, result)
       }
       if (item === 'jobs') {
-        const result = store.mutate(projectId, account, 'jobs', body, key, p => queue(p, account, body))
-        background.start(projectId, result.result.id)
-        return send(res, 202, { ...result, result: publicJob(result.result) })
+        const result = store.mutate(projectId, account, 'jobs', body, key, p => {
+          const before = new Set(Object.keys(p.jobs))
+          const job = queue(p, account, body)
+          return { job, reused: before.has(job.id) }
+        })
+        const { job, reused } = result.result
+        background.start(projectId, job.id)
+        return send(res, 202, { ...result, result: publicJob(job), reused_job: reused })
       }
       const routes: Record<string, [string, any?]> = {
         brief: [detail === 'submit' ? 'brief.submit' : 'brief.save'],
@@ -439,7 +494,17 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
       if (item === 'storyboards') check(detail === 'arrange', '分镜操作不存在', undefined, 404)
       const [action, defaults] = routes[item]
       const payload = { ...body, ...defaults }
-      return send(res, 200, store.mutate(projectId, account, action, payload, key, p => apply(p, account, action, payload)))
+      const result = store.mutate(projectId, account, action, payload, key, p => {
+        const previousBrief = current(p, 'brief')?.ref
+        const value = apply(p, account, action, payload)
+        if (action === 'brief.submit' && value.ref !== previousBrief && (!realEnabled() || body.auto_dispatch === true)) {
+          p.brief_dispatch = { brief_ref:value.ref, status:'running', step:'director', jobs:{} }
+        }
+        return value
+      })
+      if (action === 'brief.submit' && store.get(projectId).brief_dispatch?.status === 'running') background.startBriefDispatch(projectId)
+      if (action === 'decide' && Number(detail) === 2 && payload.decision === 'approve') background.preparePromptJobs(projectId, 'script')
+      return send(res, 200, result)
     } catch (error: any) {
       if (res.headersSent) return res.destroy()
       if (error instanceof Problem) return send(res, error.status, { code: error.code, message: error.message, field: error.field ?? null })
@@ -457,6 +522,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     dir_zhou: process.env.WORKBENCH_PASSWORD_DIRECTOR || demoPasswords.dir_zhou,
     reviewer_wu: process.env.WORKBENCH_PASSWORD_REVIEWER || demoPasswords.reviewer_wu,
     owner_chen: process.env.WORKBENCH_PASSWORD_OWNER || demoPasswords.owner_chen,
+    ...(process.env.WORKBENCH_INSPECTION_MODE === '1' && process.env.WORKBENCH_INSPECTION_PASSWORD
+      ? { inspector: process.env.WORKBENCH_INSPECTION_PASSWORD } : {}),
   }
   const { app } = createApp(openStore(process.env.WORKBENCH_DB || undefined), passwords)
   app.listen(Number(process.env.PORT || 3180), '127.0.0.1', () => console.log('工作台 http://127.0.0.1:' + (process.env.PORT || 3180)))

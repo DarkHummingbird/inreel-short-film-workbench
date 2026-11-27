@@ -287,6 +287,16 @@ def draw_rect(ax, e, lw=LW_ITEM, edge=INK, fill=False):
                          joinstyle="miter", zorder=3))
 
 
+def draw_zone(ax, e, lw=1.1):
+    """保留的净空区：浅灰虚线底，表示必须保持为空的服务区或通行区。"""
+    pts = _oriented_rect_pts(float(e["x"]), float(e["y"]),
+                             float(e.get("w", 1)), float(e.get("d", 1)),
+                             e.get("orient", "N"))
+    ax.add_patch(Polygon(pts, closed=True, facecolor="#F2F2F2",
+                         edgecolor="#777777", lw=lw,
+                         linestyle=(0, (4, 3)), zorder=1))
+
+
 def draw_wall(ax, e, lw=LW_INNER):
     if "p1" in e and "p2" in e:
         p1, p2 = e["p1"], e["p2"]
@@ -462,6 +472,7 @@ def draw_compass(ax, x, y, r=0.5):
 DISPATCH = {
     "wall": draw_wall,
     "rect": draw_rect,
+    "zone": draw_zone,
     "circle": draw_circle,
     "toilet": draw_toilet,
     "sink": draw_sink,

@@ -11,5 +11,12 @@
 <body>
   <div id="app"></div>
   <div id="message" role="status" aria-live="polite" hidden></div>
+  <dialog id="confirmation-dialog" aria-labelledby="confirmation-title" aria-describedby="confirmation-message">
+    <div class="confirmation-head"><span class="confirmation-icon" aria-hidden="true">✦</span><span class="confirmation-kicker">请确认操作</span></div>
+    <h2 id="confirmation-title"></h2>
+    <p id="confirmation-message"></p>
+    <p id="confirmation-detail" class="confirmation-detail" hidden></p>
+    <div class="confirmation-actions"><button type="button" class="btn ghost" data-confirm-cancel>取消</button><button type="button" class="btn primary" data-confirm-accept>确认继续</button></div>
+  </dialog>
 </body>
 </html>

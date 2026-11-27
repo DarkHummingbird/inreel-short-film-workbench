@@ -15,6 +15,13 @@
         {
           "type": "object",
           "properties": {
+            "dispatch": {
+              "type": "array",
+              "items": { "enum": ["producer", "creative"] },
+              "prefixItems": [{ "const": "producer" }, { "const": "creative" }],
+              "minItems": 2,
+              "maxItems": 2
+            },
             "stage": {
               "type": "integer",
               "minimum": 1,

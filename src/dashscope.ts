@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { check, clean, dataDir, id, Problem } from './common.ts'
 import { mediaPath, importProviderMedia, referenceJpeg, locationPropReference } from './media.ts'
+import { clearancePromptConstraint } from './scene-layout.ts'
 
 const regions = ['cn-beijing', 'ap-southeast-1']
 const modelId = /^[a-zA-Z0-9][a-zA-Z0-9./_-]{0,100}$/
@@ -30,7 +31,7 @@ export function providerConfigStatus(projectId?: string) {
     mode: realEnabled() ? 'dashscope' : 'mock',
     region: config.region,
     workspace: config.workspace,
-    models: { text:config.text, image:config.image, video:config.video, speech:config.speech },
+    models: { text:config.text, vision:config.vision, image:config.image, video:config.video, speech:config.speech },
     text_thinking: config.textThinking,
     voices: { 'zh-CN':Boolean(config.voices['zh-CN']), en:Boolean(config.voices.en), th:Boolean(config.voices.th) },
     pricing: Object.fromEntries(priceFields.map(field => [field, Number.isFinite(saved.pricing?.[field]) ? Number(saved.pricing[field]) : null])),
@@ -46,6 +47,7 @@ export function saveProviderConfig(input: any, projectId?: string) {
   const workspace = clean(input.workspace)
   const models = {
     text: clean(input.text) || clean(current.text) || 'qwen3.8-flash',
+    vision: clean(input.vision) || clean(current.vision) || 'qwen3-vl-plus',
     image: clean(input.image) || clean(current.image) || 'qwen-image-3.0-pro',
     video: clean(input.video) || clean(current.video) || 'wan2.7-i2v',
     speech: clean(input.speech) || clean(current.speech) || 'qwen-audio-3.1-tts-flash',
@@ -87,6 +89,7 @@ export function dashscopeConfig(projectId?: string) {
   const region = value('region') || process.env.DASHSCOPE_REGION || 'cn-beijing'
   const workspace = value('workspace') || clean(process.env.DASHSCOPE_WORKSPACE_ID)
   const text = value('text') || process.env.DASHSCOPE_TEXT_MODEL || 'qwen3.8-flash'
+  const vision = value('vision') || process.env.DASHSCOPE_VISION_MODEL || 'qwen3-vl-plus'
   const image = value('image') || process.env.DASHSCOPE_IMAGE_MODEL || 'qwen-image-3.0-pro'
   const video = value('video') || process.env.DASHSCOPE_VIDEO_MODEL || 'wan2.7-i2v'
   const speech = value('speech') || process.env.DASHSCOPE_SPEECH_MODEL || 'qwen-audio-3.1-tts-flash'
@@ -98,12 +101,12 @@ export function dashscopeConfig(projectId?: string) {
     th: value('voice_th') || process.env.DASHSCOPE_VOICE_TH || '',
   }
   const apiKey = value('api_key') || clean(process.env.DASHSCOPE_API_KEY)
-  return { region, workspace, text, image, video, speech, voices, apiKey, textThinking, ...(process.env.DASHSCOPE_TEXT_STREAM === '1' ? { textStream: true } : {}) }
+  return { region, workspace, text, vision, image, video, speech, voices, apiKey, textThinking, ...(process.env.DASHSCOPE_TEXT_STREAM !== '0' ? { textStream: true } : {}) }
 }
 export function validateConfig(config = dashscopeConfig()) {
   check(config.apiKey?.trim(), '请在模型配置页或服务端配置百炼 API Key', 'DASHSCOPE_API_KEY', 422, 'provider_config')
   check(regions.includes(config.region) && /^[a-z0-9][a-z0-9-]{0,62}$/.test(config.workspace), '请配置同地域的百炼业务空间 ID（北京或新加坡）', 'DASHSCOPE_WORKSPACE_ID', 422, 'provider_config')
-  check([config.text, config.image, config.video, config.speech].every(name => modelId.test(name)), '模型标识格式有误', 'model', 422, 'provider_config')
+  check([config.text, config.vision, config.image, config.video, config.speech].every(name => modelId.test(name)), '模型标识格式有误', 'model', 422, 'provider_config')
   return config
 }
 const videoV3 = /^wan3\.0-video(?:-prime)?(?:-\d{4}-\d{2}-\d{2})?$/
@@ -128,7 +131,7 @@ type Unit = { unit: string, quantity: number }
 type Log = (stage: string, record: {
   request_id?: string, task_id?: string, usage?: Unit[], plan?: any, result_url?: string,
   model?: string, requested_model?: string, reasoning_present?: boolean, parameters?: Record<string, unknown>, prompt?: string, references?: { ref: unknown, role: string }[],
-  joins?: Record<string, unknown>,
+  joins?: Record<string, unknown>, raw_content?: string, finish_reason?: string, reasoning_chars?: number, content_length?: number,
 }) => void
 const units = (usage: any, fields: Record<string, string>): Unit[] =>
   Object.entries(fields).flatMap(([field, unit]) => Number.isFinite(usage?.[field]) && usage[field] >= 0 ? [{ unit, quantity: usage[field] }] : [])
@@ -174,7 +177,7 @@ export function dashscope(config: ReturnType<typeof dashscopeConfig>, log: Log, 
           headers: { Authorization: 'Bearer ' + config.apiKey, 'Content-Type': 'application/json', Connection: 'close', ...(asyncJob ? { 'X-DashScope-Async': 'enable' } : {}) },
           body: post ? JSON.stringify(body) : undefined,
           redirect: 'error',
-          signal: AbortSignal.timeout(post ? 90000 : 15000),
+          signal: AbortSignal.timeout(post ? (body?.stream ? 600000 : body?.model === config.vision ? 300000 : 90000) : 15000),
         })
         break
       } catch (error) {
@@ -200,29 +203,62 @@ export function dashscope(config: ReturnType<typeof dashscopeConfig>, log: Log, 
     if (!response.ok || data.code || data.error) throw providerError(response.status, data.code ?? data.error?.code)
     return data
   }
-  async function json(system: string, input: any, stage = 'text') {
+  function modelJson(value: any, raw?: string): any {
+    if (Array.isArray(value)) {
+      const text = value.filter(part => part?.type === 'text' || typeof part?.text === 'string').map(part => part.text).join('')
+      if (text) return modelJson(text)
+      if (value.length === 1) return modelJson(value[0])
+      throw new Problem(422, 'model_invalid_json', '千问返回了多个 JSON 结果，但任务只需要一个对象', 'output')
+    }
+    if (typeof value === 'string') {
+      const text = value.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '')
+      let parsed: any
+      try { parsed = JSON.parse(text) }
+      catch { throw new Problem(422, 'model_invalid_json', '千问没有返回可解析的单个 JSON 对象', 'output') }
+      if (parsed !== value) return modelJson(parsed, text)
+    }
+    if (!value || Array.isArray(value) || typeof value !== 'object') {
+      const actual = String(raw ?? JSON.stringify(value) ?? '').slice(0, 200)
+      throw new Problem(422, 'model_invalid_json', '千问返回的不是 JSON 对象' + (actual ? '（实际返回：' + actual + '）' : ''), 'output')
+    }
+    return value
+  }
+  async function json(system: string, input: any, stage = 'text', images: any[] = []) {
+    const vision = images.length > 0
+    const userContent = vision
+      ? [
+          ...await Promise.all(images.map(async asset => ({ type:'image_url', image_url:{ url:await dataUrl(asset, true, true) } }))),
+          { type:'text', text:JSON.stringify(input) },
+        ]
+      : JSON.stringify(input)
     const result = await request('/compatible-mode/v1/chat/completions', {
-      model: config.text, messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(input) }],
-      response_format: { type: 'json_object' }, enable_thinking: config.textThinking,
-      ...(config.textStream ? { stream: true, stream_options: { include_usage: true } } : {}),
+      model: vision ? config.vision : config.text, messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }],
+      response_format: { type: 'json_object' }, enable_thinking: vision ? false : config.textThinking,
+      ...(config.textStream && !vision ? { stream: true, stream_options: { include_usage: true } } : {}),
     })
     let content
     if (result instanceof Response) {
-      content = await streamContent(result, stage)
+      content = await streamContent(result, stage, vision ? config.vision : config.text)
     } else {
       const message = result.choices?.[0]?.message
       log(stage, {
         request_id: limitedId(result.id ?? result.request_id),
-        model: limitedId(result.model), requested_model: config.text,
+        model: limitedId(result.model), requested_model: vision ? config.vision : config.text,
         reasoning_present: typeof message?.reasoning_content === 'string' && message.reasoning_content.length > 0,
+        finish_reason: String(result.choices?.[0]?.finish_reason ?? '').slice(0, 80) || undefined,
+        reasoning_chars: typeof message?.reasoning_content === 'string' ? message.reasoning_content.length : undefined,
+        content_length: typeof message?.content === 'string' ? message.content.length : undefined,
         usage: units(result.usage, tokens),
       })
       content = message?.content
     }
-    try { return JSON.parse(content) }
-    catch { throw new Problem(422, 'model_invalid_json', '千问没有返回可解析的单个 JSON 对象', 'output') }
+    if (vision) {
+      const raw = typeof content === 'string' ? content : JSON.stringify(content)
+      log(stage, { raw_content:raw.slice(0, 50000) })
+    }
+    return modelJson(content)
   }
-  async function streamContent(response: Response, stage: string) {
+  async function streamContent(response: Response, stage: string, requestedModel = config.text) {
     const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
     let pending = '', content = '', requestId: string | undefined
     let reasoningPresent = false, model: string | undefined
@@ -238,7 +274,7 @@ export function dashscope(config: ReturnType<typeof dashscopeConfig>, log: Log, 
           if (!line.startsWith('data:')) continue
           const data = line.slice(5).trim()
           if (data === '[DONE]') {
-            log(stage, { model, requested_model: config.text, reasoning_present: reasoningPresent })
+            log(stage, { model, requested_model: requestedModel, reasoning_present: reasoningPresent })
             return content
           }
           const event = JSON.parse(data)
@@ -281,30 +317,38 @@ export function dashscope(config: ReturnType<typeof dashscopeConfig>, log: Log, 
     const wardrobe = (plan.production?.wardrobe ?? []).map((entry: any) => entry.character_id + '：' + entry.description).join('；')
     if (kind === 'image') {
       const editBase = plan.production?.edit_base
+      const propRefs = [...new Set([
+        ...(plan.production?.props ?? []),
+        ...(plan.production?.references?.prop ? [plan.production.references.prop] : []),
+      ])]
       const refs = editBase ? [{ ref: editBase, role: '待局部修改的原始画面' }] : [
         ...plan.reference_map.map((r: any) => ({ ref: r.asset_ref, role: '角色 ' + r.character_id })),
-        ...Object.entries(plan.production?.references ?? {}).map(([kind, ref]) => ({ ref, role: kind === 'location' ? '场景' : '道具' })),
+        ...Object.entries(plan.production?.references ?? {}).filter(([kind]) => kind !== 'prop').map(([kind, ref]) => ({ ref, role: kind === 'location' ? '场景主视角' : kind === 'layout' ? '技术俯视坐标图，只借几何关系，不复制线稿风格' : kind === 'top' ? '已确认的俯视场景图' : '补充参考' })),
+        ...propRefs.map(ref => ({ ref, role:'道具参考' })),
       ]
       const capped = /^qwen-image-3\.0(?:-|$)/.test(config.image) && refs.length > 3
       const location = assets[plan.production?.references?.location]
-      const prop = assets[plan.production?.references?.prop]
-      check(!capped || (refs.length === 4 && location?.kind === 'image' && prop?.kind === 'image'),
+      const props = propRefs.map(ref => assets[ref])
+      check(!capped || (location?.kind === 'image' && props.length > 0 && props.every(asset => asset?.kind === 'image')),
         '生图模型最多接收三张参考图，请调整参考图', 'reference')
-      const transmitted = capped ? refs.slice(0, 2) : refs
+      const transmitted = capped
+        ? refs.filter(ref => ref.ref !== location?.ref && !propRefs.includes(ref.ref)).slice(0, 2)
+        : refs
       const images = await Promise.all(transmitted.map(async r => ({ image: await dataUrl(assets[String(r.ref)], true, refs.length > 1) })))
       const descriptions = transmitted.map((r, index) => '图' + (index+1) + '对应' + r.role)
       if (capped) {
-        images.push({ image: 'data:image/jpeg;base64,' + (await locationPropReference(location.file, prop.file)).toString('base64') })
-        descriptions.push('图3左半是场景参考、右半是道具参考。只生成一个完整镜头画面，不要生成拼贴或分屏')
+        images.push({ image: 'data:image/jpeg;base64,' + (await locationPropReference(location.file, props.map(asset => asset.file))).toString('base64') })
+        descriptions.push('图' + (images.length) + '左侧是场景参考，右侧是按格排列的多个道具参考。只生成一个完整镜头画面，不要生成拼贴或分屏')
       }
       const mapping = descriptions.join('，')
       const costume = wardrobe ? '服装使用已选版本：' + wardrobe + '。人物参考图用于识别身份，若图中服装与所选版本不同，按所选服装描述。' : ''
       const editInstruction = editBase ? '基于图1做局部重绘。只修改用户要求修复的问题区域；人物身份、脸型、年龄感、手部数量、服装、构图、镜头角度、背景结构、道具位置和光线不得变化。返回同一画幅的一张完整图片，不要添加说明、边框或拼贴。' : ''
-      const prompt = [mapping, editInstruction, plan.image_prompt, costume, plan.composition && '构图：' + plan.composition, plan.avoid?.length && '避免：' + plan.avoid.join('，')].filter(Boolean).join('\n')
+      const spatialConstraint = clearancePromptConstraint(plan.production?.layout?.geometry)
+      const prompt = [mapping, editInstruction, plan.image_prompt, costume, spatialConstraint, plan.composition && '构图：' + plan.composition, plan.avoid?.length && '避免：' + plan.avoid.join('，')].filter(Boolean).join('\n')
       input = { messages: [{ role: 'user', content: [...images, { text: prompt }] }] }
       parameters = { size: '720*1280', n: 1, prompt_extend: false, watermark: false }
       log('compiled_request', { model: config.image, parameters, prompt, references: capped ? [
-        ...transmitted, { ref: [plan.production.references.location, plan.production.references.prop], role: '场景与道具合图（左场景、右道具）' },
+        ...transmitted, { ref: [plan.production.references.location, ...propRefs], role: '场景与多道具合图（左场景、右道具网格）' },
       ] : refs })
     } else {
       const frame = assets[plan.first_frame_ref]
@@ -313,7 +357,8 @@ export function dashscope(config: ReturnType<typeof dashscopeConfig>, log: Log, 
       const references = referenceMode ? plan.video_references : [{ref:plan.first_frame_ref, role:'严格首帧'}]
       check(!referenceMode || (videoV3.test(config.video) && Array.isArray(references) && references.length >= 1 && references.length <= 10), '多素材参考仅支持 Wan 3.0，且需 1 至 10 张图片', 'reference_images')
       const mapping = referenceMode ? '\n素材用途：' + references.map((r: any, i: number) => '图' + (i+1) + '为' + r.role).join('；') + '。按素材用途保持人物、场景和调度；参考图不保证是视频首帧。' : ''
-      input = { prompt: plan.video_prompt + mapping + (wardrobe ? '\n保持角色的已选服装：' + wardrobe : '') + (plan.avoid.length ? '\n避免：' + plan.avoid.join('，') : ''),
+      const spatialConstraint = clearancePromptConstraint(plan.production?.layout?.geometry)
+      input = { prompt: plan.video_prompt + mapping + (wardrobe ? '\n保持角色的已选服装：' + wardrobe : '') + spatialConstraint + (plan.avoid.length ? '\n避免：' + plan.avoid.join('，') : ''),
         media: await Promise.all(references.map(async (r: any) => ({ type:referenceMode ? 'reference_image' : 'first_frame', url:await dataUrl(assets[r.ref], true) }))) }
       parameters = videoV3.test(config.video)
         ? { resolution: '720P', ratio: '9:16', duration: plan.duration_ms / 1000, prompt_extend: false, watermark: false, audio: true }

@@ -170,10 +170,6 @@
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}@v[1-9][0-9]*$"
                   },
-                  "music_ref": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}@v[1-9][0-9]*$"
-                  },
                   "missing_line_ids": {
                     "maxItems": 0
                   },

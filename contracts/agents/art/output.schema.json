@@ -19,10 +19,143 @@
               "enum": [
                 "character",
                 "keyframe",
+                "layout",
+                "prop_plan",
                 "location",
                 "prop",
                 "location_view"
               ]
+            },
+            "layout": {
+              "type": "object",
+              "properties": {
+                "room": {
+                  "type": "object",
+                  "properties": {
+                    "width": { "const": 10 },
+                    "height": { "const": 8 },
+                    "note": { "type": "string", "minLength": 1 }
+                  },
+                  "required": ["width", "height", "note"],
+                  "additionalProperties": false
+                },
+                "objects": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "object_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                      },
+                      "name": { "type": "string", "minLength": 1 },
+                      "kind": { "enum": ["door", "window", "counter", "shelf", "box", "table", "other"] },
+                      "x": { "type": "number", "minimum": -30, "maximum": 40, "description": "实体矩形中心 X，不是左上角" },
+                      "y": { "type": "number", "minimum": -30, "maximum": 40, "description": "实体矩形中心 Y，不是左上角" },
+                      "w": { "type": "number", "exclusiveMinimum": 0, "maximum": 40, "description": "东西向实体宽度" },
+                      "h": { "type": "number", "exclusiveMinimum": 0, "maximum": 40, "description": "南北向实体深度" }
+                    },
+                    "required": ["object_id", "name", "kind", "x", "y", "w", "h"],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 20
+                },
+                "clearance_zones": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "zone_id": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                      },
+                      "name": { "type": "string", "minLength": 1 },
+                      "kind": { "enum": ["service_area", "walkway"] },
+                      "x": { "type": "number", "minimum": 0, "maximum": 10, "description": "净空区矩形中心 X" },
+                      "y": { "type": "number", "minimum": 0, "maximum": 8, "description": "净空区矩形中心 Y" },
+                      "w": { "type": "number", "minimum": 0.4, "maximum": 10, "description": "净空区东西向宽度，至少容纳站立或通行" },
+                      "h": { "type": "number", "minimum": 0.4, "maximum": 8, "description": "净空区南北向深度，至少容纳站立或通行" },
+                      "attached_object_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+                          },
+                          { "type": "null" }
+                        ]
+                      },
+                      "requirement": { "type": "string", "minLength": 1 }
+                    },
+                    "required": ["zone_id", "name", "kind", "x", "y", "w", "h", "attached_object_id", "requirement"],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 20
+                },
+                "shots": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "shot_id": { "type": "string", "minLength": 1 },
+                      "camera": {
+                        "type": "object",
+                        "properties": {
+                          "x": { "type": "number", "minimum": -30, "maximum": 40 },
+                          "y": { "type": "number", "minimum": -30, "maximum": 40 },
+                          "facing": { "enum": ["N", "E", "S", "W"] }
+                        },
+                        "required": ["x", "y", "facing"],
+                        "additionalProperties": false
+                      },
+                      "characters": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "character_id": { "type": "string", "minLength": 1 },
+                            "start_x": { "type": "number", "minimum": -30, "maximum": 40 },
+                            "start_y": { "type": "number", "minimum": -30, "maximum": 40 },
+                            "via_x": { "anyOf": [{ "type": "number", "minimum": -30, "maximum": 40 }, { "type": "null" }] },
+                            "via_y": { "anyOf": [{ "type": "number", "minimum": -30, "maximum": 40 }, { "type": "null" }] },
+                            "end_x": { "type": "number", "minimum": -30, "maximum": 40 },
+                            "end_y": { "type": "number", "minimum": -30, "maximum": 40 },
+                            "facing": { "enum": ["N", "E", "S", "W"] }
+                          },
+                          "required": ["character_id", "start_x", "start_y", "via_x", "via_y", "end_x", "end_y", "facing"],
+                          "additionalProperties": false
+                        },
+                        "minItems": 0,
+                        "maxItems": 2
+                      }
+                    },
+                    "required": ["shot_id", "camera", "characters"],
+                    "additionalProperties": false
+                  },
+                  "minItems": 1
+                }
+              },
+              "required": ["room", "objects", "clearance_zones", "shots"],
+              "additionalProperties": false
+            },
+            "props": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "prop_id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$" },
+                  "name": { "type": "string", "minLength": 1 },
+                  "description": { "type": "string", "minLength": 1 },
+                  "category": { "enum": ["scene_dressing", "story_prop"] },
+                  "needs_generation": { "type": "boolean" },
+                  "shot_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true }
+                },
+                "required": ["prop_id", "name", "description", "category", "needs_generation", "shot_ids"],
+                "additionalProperties": false
+              },
+              "minItems": 0,
+              "maxItems": 30
             },
             "image_prompt": {
               "type": "string",
@@ -71,13 +204,19 @@
               "minItems": 1
             }
           },
-          "required": [
-            "mode",
-            "image_prompt",
-            "avoid",
-            "reference_map",
-            "composition",
-            "continuity_checks"
+          "oneOf": [
+            {
+              "properties": { "mode": { "const": "layout" } },
+              "required": ["mode", "layout"]
+            },
+            {
+              "properties": { "mode": { "const": "prop_plan" } },
+              "required": ["mode", "props"]
+            },
+            {
+              "properties": { "mode": { "enum": ["character", "keyframe", "location", "prop", "location_view"] } },
+              "required": ["mode", "image_prompt", "avoid", "reference_map", "composition", "continuity_checks"]
+            }
           ],
           "additionalProperties": false
         },
@@ -103,6 +242,8 @@
               "content_risk",
               "format_risk",
               "manual_review",
+              "layout_corrected",
+              "camera_target_conflict",
               "assumption"
             ]
           },

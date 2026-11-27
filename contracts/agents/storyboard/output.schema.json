@@ -57,6 +57,10 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "scene_group_id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
+                  },
                   "framing": {
                     "type": "string",
                     "minLength": 1
@@ -120,6 +124,7 @@
                   "purpose",
                   "character_ids",
                   "scene",
+                  "scene_group_id",
                   "framing",
                   "camera",
                   "start_state",

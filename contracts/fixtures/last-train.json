@@ -129,6 +129,7 @@
         "xiaolin"
       ],
       "scene": "夜间车站出口",
+      "scene_group_id": "SC_station_exit",
       "framing": "背后中景",
       "camera": "固定机位",
       "start_state": "小林从候车区走向出口，右手拖箱",
@@ -149,6 +150,7 @@
         "xiaolin"
       ],
       "scene": "夜间车站出口",
+      "scene_group_id": "SC_station_exit",
       "framing": "背后近景",
       "camera": "固定机位",
       "start_state": "小林在出口前停步，背对追来者",
@@ -176,6 +178,7 @@
         "xiaolin"
       ],
       "scene": "夜间车站出口",
+      "scene_group_id": "SC_station_exit",
       "framing": "中景",
       "camera": "固定机位",
       "start_state": "小林背对阿哲，阿哲还在三步之外",
@@ -202,6 +205,7 @@
         "xiaolin"
       ],
       "scene": "夜间车站出口",
+      "scene_group_id": "SC_station_exit",
       "framing": "手部特写",
       "camera": "固定机位",
       "start_state": "阿哲在两步之外站定，小林右手握行李杆",
@@ -228,6 +232,7 @@
         "xiaolin"
       ],
       "scene": "夜间车站出口",
+      "scene_group_id": "SC_station_exit",
       "framing": "侧脸近景",
       "camera": "固定机位",
       "start_state": "行李箱不动，小林保持背对阿哲",

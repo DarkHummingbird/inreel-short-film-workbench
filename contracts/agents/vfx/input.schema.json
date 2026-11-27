@@ -61,6 +61,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "scene_group_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
+        },
         "beat_ids": {
           "type": "array",
           "items": {
