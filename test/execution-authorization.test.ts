@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Readable} from 'node:stream'
@@ -16,7 +17,7 @@ function routes(t:any){
   const c=setupControl(t)
   const {store,p,reply}=c
   store.save(p)
-  const {app,background}=createApp(store,{},undefined,async(_,opts)=>reply(opts!))
+  const {app,background}=createApp(store,memberPasswords(),undefined,async(_,opts)=>reply(opts!))
   assert.equal(app.listening,false)
   const route=app.listeners('request')[0] as any
   let key=0

@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {actor,op,sample} from './task-fixture.ts'
@@ -131,7 +132,7 @@ test('2.1/2.3 内存路由验证提交、操作追踪、暂停、越权、重复
   t.after(()=>store.close())
   const p=createProject('内存路由',op)
   store.save(p)
-  const {app,background}=createApp(store,{},undefined,async()=>assert.fail('禁止网络'))
+  const {app,background}=createApp(store,memberPasswords(),undefined,async()=>assert.fail('禁止网络'))
   assert.equal(app.listening,false)
   const route=app.listeners('request')[0] as any
   async function request(actor:string,path:string,key:string,body?:any){

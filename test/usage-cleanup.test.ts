@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -58,7 +59,7 @@ test('7.3 账目不一致，保留两套只读统计，停止新增和清理',t=
 function routes(t:any){
   const a=accounting(t)
   const {store,get}=a
-  const {app}=createApp(store,{},undefined,async()=>assert.fail('意外网络请求'))
+  const {app}=createApp(store,memberPasswords(),undefined,async()=>assert.fail('意外网络请求'))
   assert.equal(app.listening,false)
   const handle=app.listeners('request')[0] as any
   const req=async(account:string,path:string,body?:any)=>{
@@ -80,7 +81,7 @@ test('7.3 项目、单任务、用量、账单按成员裁剪，原始回执、�
         compiled_request:{prompt:'https://test/file?sign=token'}}}
     p.jobs.mine={...j,id:'mine',plan:{task:'text_revision'}}
   })
-  assert.equal((await req('guest','/jobs/a')).status,403)
+  assert.equal((await req('outside_team','/jobs/a')).status,403)
   assert.equal((await req(op,'/jobs/mine')).status,404)
   assert.equal((await req(actor,'/billing')).status,403)
   for(const path of ['','/jobs/a','/usage']){

@@ -6,12 +6,13 @@ import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { once } from 'node:events'
-import { createApp, demoPasswords } from '../src/server.ts'
+import { createApp, demoPasswords as memberPasswords } from '../src/server.ts'
 import { openStore } from '../src/store.ts'
 import { clone, fixture, hash } from '../src/common.ts'
 import { contracts, manifest, schema, validateAgent } from '../src/contracts.ts'
 import { probe } from '../src/media.ts'
 
+const demoPasswords = {...memberPasswords, guest:'isolated-guest'}
 const op = 'op_lin', dir = 'dir_zhou', owner = 'owner_chen'
 const LANG = ['zh-CN', 'en', 'th']
 const evidence = resolve(process.env.ACCEPTANCE_DIR || 'test-results')
@@ -60,7 +61,7 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
   const temp = await mkdtemp(join(tmpdir(), 'film-acceptance-'))
   await mkdir(evidence, { recursive: true })
   const db = join(temp, 'acceptance.sqlite')
-  let { app, background, store } = createApp(openStore(db))
+  let { app, background, store } = createApp(openStore(db), demoPasswords)
   const cookies: Record<string,string> = {}
   const ledger: any[] = []
   let origin = ''
@@ -512,7 +513,7 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
     }
     const oldBytes = await download(accepted.en)
     await close()
-    ;({ app, background, store } = createApp(openStore(db)))
+    ;({ app, background, store } = createApp(openStore(db), demoPasswords))
     await listen()
     assert.equal((await get(op)).brief.raw, original)
     assert.ok((await call(op, 'notifications')).some(n => n.project_id === main))

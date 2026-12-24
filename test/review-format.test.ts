@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {clone,fixture} from '../src/common.ts'
@@ -76,7 +77,7 @@ for(const mode of ['array','bad-shape','twice','auth','standalone','invalid-evid
         jobs:{producer:job.id},models:{text:'qwen4-max'}}
     })
     let auditCalls=0,creativeCalls=0
-    const {app,background}=createApp(store,undefined,undefined,async(_,options)=>{
+    const {app,background}=createApp(store,memberPasswords(),undefined,async(_,options)=>{
       const text=JSON.parse(String(options.body)).messages[1].content
       if(text!==reviews[0]){
         creativeCalls++

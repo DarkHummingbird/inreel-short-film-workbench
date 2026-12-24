@@ -7,7 +7,7 @@
 | 下载目录 | 来源 | 产品内状态 |
 | --- | --- | --- |
 | director-agent | https://github.com/SHIFT-R/director-agent | 参考，未作为独立 Agent 注入；当前仅将 blocking 参考文本登记到 layout Skill 记录 |
-| video-storyboard | https://github.com/fanshuning/agentara-skills/tree/main/skills/aigc/video-storyboard | `prompt_injection`：连续性、镜头变化、动作节拍、脚本意识和场景组复用已改编进分镜 Agent；同一真实空间共用一个 `scene_group_id`；不执行 PNG/Markdown/九宫格文件输出 |
+| video-storyboard | https://github.com/fanshuning/agentara-skills/tree/main/skills/aigc/video-storyboard | `prompt_injection`：MIT · agentara。连续性、镜头变化、动作节拍、脚本意识和场景组复用已改编进分镜 Agent；同一真实空间共用一个 `scene_group_id`；不执行 PNG/Markdown/九宫格文件输出 |
 | visual-video | https://github.com/smixs/visual-skills/tree/main/video | 视效采用动作动机、可见反应、按需运镜、落幅与参考图分工。保留 Serge Shima 的 CC BY 4.0 署名，未选中的模型专属文件不加载 |
 | scene-view-planner | https://github.com/EdwinZDZ/scene-view-planner | `prompt_injection`：场景包按实际需求生成主视、真实俯视、进门、反向中的必要视角，各视角独立生成并选择参考；`renderer_only`：用 `floorplan.py` 生成只供几何核对的技术坐标图。四宫格只做最终检查；未执行单图自动识图与自动批量生成；MIT |
 

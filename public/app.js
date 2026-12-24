@@ -1042,11 +1042,13 @@ function switchTab(next) {
 }
 const brand = () => '<span class="brand"><span class="brand-name">InReel</span><span class="brand-divider"></span><span class="brand-product">短片制作台</span></span>'
 let rememberLoginAvailable = false
+let demoAccounts = []
+const demoHints = {op_lin:'lin-demo',dir_zhou:'zhou-demo',owner_chen:'chen-demo'}
 function loginPage() {
   return '<header class="site-header">' + brand() + '</header><main class="login">' +
     '<section class="login-hero"><div><h1>短片制作台</h1><p>从创作需求到多语成片交付</p></div></section>' +
     card('<h2>登录工作台</h2><p class="subhead">使用团队账号进入项目。</p>' + form('login',
-      label('账号', '<input name="account" list="known-accounts" autocomplete="username" placeholder="输入团队账号"><datalist id="known-accounts">' + Object.values(actors).map(user => option(user,user)).join('') + '</datalist>') +
+      label('账号', '<input name="account" list="known-accounts" autocomplete="username" placeholder="输入团队账号"><datalist id="known-accounts">' + demoAccounts.map(user => option(user,user)).join('') + '</datalist>') +
       label('密码', '<input name="password" type="password" autocomplete="current-password">') +
       (rememberLoginAvailable ? '<label><input type="checkbox" name="remember" checked> 记住登录</label>' : '') + row(button('登录', async el => {
         const data = getForm(el)
@@ -1054,7 +1056,7 @@ function loginPage() {
         await refreshLists()
         const route = location.hash.slice(1).split('/')
         if (route[0] === 'project' && projects.some(p => p.id === route[1])) await enter(route[1], allTabs.includes(route[2]) ? route[2] : 'brief')
-      }, 'primary'))) + '<p class="label">演示账号可使用 lin-demo / zhou-demo / chen-demo；团队账号使用管理员设置的密码。</p>' +
+      }, 'primary'))) + (demoAccounts.length ? '<p class="label">本机演示账号与密码<br>' + demoAccounts.map(user => user + ' / ' + demoHints[user]).join('<br>') + '</p>' : '<p class="label">请使用团队账号。首次使用可在下方创建运营账号。</p>') +
       '<details class="team-register"><summary>创建新的团队运营账号</summary>' + form('register',
         label('团队运营账号', input('account', '', 'text')) +
         label('显示名称', input('name', '', 'text')) +
@@ -5159,7 +5161,9 @@ try {
   const route = location.hash.slice(1).split('/')
   if (route[0] === 'project' && projects.some(p => p.id === route[1])) await enter(route[1],allTabs.includes(route[2]) ? route[2] : 'brief')
 } catch { session = null }
-rememberLoginAvailable = (await loginOptions).remember === true
+const optionsForLogin = await loginOptions
+rememberLoginAvailable = optionsForLogin.remember === true
+demoAccounts = Object.keys(demoHints).filter(user => optionsForLogin.demo_accounts?.includes(user))
 render()
 startLiveRefresh()
 document.addEventListener('visibilitychange',() => { if (document.visibilityState === 'visible') void pollLiveState() })

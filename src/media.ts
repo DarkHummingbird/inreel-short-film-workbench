@@ -1,3 +1,4 @@
+import {localVoices} from './local-voices.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdir, mkdtemp, readFile, writeFile, rename, rm, stat } from 'node:fs/promises'
@@ -138,7 +139,9 @@ export async function mockVideo(shot: number, duration: number, keyframe?: strin
 }
 export async function mockSpeech(text: string, lang: string, window: number, speaker?: string) {
   return temp(async dir => {
-    const voice = lang === 'th' ? 'Kanya' : lang === 'zh-CN' ? 'Tingting' : speaker === 'xiaolin' ? 'Samantha' : 'Alex'
+    const preferred = lang === 'th' ? 'Kanya' : lang === 'zh-CN' ? 'Tingting' : speaker === 'xiaolin' ? 'Samantha' : 'Alex'
+    const voice = localVoices()[preferred]
+    check(voice, '缺少 '+preferred+' 及同语言系统音色，请运行 npm run doctor，安装后重启或上传配音。','voice')
     const input = join(dir, 'speech.aiff')
     const output = join(dir, 'speech.wav')
     await exec('say', ['-v', voice, '-o', input, '--', text], { timeout: 25000 })

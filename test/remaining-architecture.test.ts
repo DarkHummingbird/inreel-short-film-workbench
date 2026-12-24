@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {sample,actor,op,masterFixture} from './task-fixture.ts'
@@ -387,7 +388,7 @@ import {Readable} from 'node:stream'
 test('R37 30、300、1000 次草稿与五次换岗的回执增量和耗时',async t=>{
  const db=openStore(':memory:'),p=createProject('receipt-budget',op)
  t.after(()=>db.close());db.save(p)
- const {app}=createApp(db,{},undefined,async()=>assert.fail('unexpected transport'))
+ const {app}=createApp(db,memberPasswords(),undefined,async()=>assert.fail('unexpected transport'))
  assert.equal(app.listening,false)
  const cookie='workbench='+db.login(op),size=q=>Buffer.byteLength(JSON.stringify(q.requests))
  let version=p.version,teamBytes=0,previous=size(p)

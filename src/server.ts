@@ -24,8 +24,12 @@ import { artifactReview, artifactReviewTypes, recordReviewDecision, reviewFinger
 import { textStatus, dashscopeConfig, providerConfigStatus, realEnabled, saveProviderConfig, speechModelFor } from './dashscope.ts'
 import { mediaPath, upload } from './media.ts'
 
+import { loginPolicy, reservedAccount } from './login-policy.ts'
+export { demoPasswords } from './login-policy.ts'
+import { startupConfig } from './startup-config.ts'
+import { voiceWarnings } from './local-voices.ts'
+
 const web = fileURLToPath(new URL('../public/', import.meta.url))
-export const demoPasswords: Record<string, string> = { op_lin: 'lin-demo', dir_zhou: 'zhou-demo', reviewer_wu: 'wu-demo', owner_chen: 'chen-demo', guest: 'guest-demo' }
 const types: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
   mp4: 'video/mp4', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', wav: 'audio/wav', mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac' }
 const uploadTypes = ['script', 'reference', 'keyframe', 'music', 'dubbing']
@@ -110,7 +114,7 @@ async function file(req: IncomingMessage, res: ServerResponse, path: string, con
   return true
 }
 function cookie(req: IncomingMessage) {
-  return req.headers.cookie?.match(/(?:^|;\s*)workbench=((?:remember-)?[a-f0-9-]+)(?:;|$)/)?.[1] ?? ''
+  return req.headers.cookie?.match(/(?:^|;\s*)workbench=((?:remember-|mock-|remote-)?[a-f0-9-]+)(?:;|$)/)?.[1] ?? ''
 }
 function redact(value:any){
   return JSON.parse(JSON.stringify(value,(key,v)=>{
@@ -326,12 +330,14 @@ function projectTaskState(project: any, account: string) {
   } }
 }
 
-export function createApp(store: Store = openStore(), passwords = demoPasswords, preparedPlan?: PreparedAgentPlan, transport?: typeof fetch) {
+export function createApp(store: Store = openStore(), overrides?: Record<string,string>, preparedPlan?: PreparedAgentPlan, transport?: typeof fetch) {
+  const { passwords, hints, remote } = loginPolicy(overrides)
   const background = worker(store, preparedPlan, transport)
-  const inspectionEnabled = process.env.WORKBENCH_INSPECTION_MODE === '1'
+  const inspectionEnabled = Boolean(passwords.inspector)
   const inspectionLogin = inspectionEnabled && passwords.inspector
     ? clean(process.env.WORKBENCH_INSPECTION_ACCOUNT) || 'inspector'
     : null
+  check(!inspectionLogin || inspectionLogin === 'inspector' || (!reservedAccount(inspectionLogin.toLowerCase()) && !store.user(inspectionLogin.toLowerCase())), '专用账号名称冲突')
   const isInspectionLogin = (account: string) => account.toLowerCase() === inspectionLogin?.toLowerCase()
   const rememberInspectionLogin = Boolean(inspectionLogin && process.env.WORKBENCH_INSPECTION_REMEMBER_LOGIN === '1')
   const setSessionCookie = (res: ServerResponse, token: string, remembered = false) => {
@@ -346,6 +352,7 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
   const provisionMember = (value: any, expectedRole: string, createdBy: string) => {
     const data = typeof value === 'string' ? { account: value } : object(value, expectedRole)
     const account = clean(data.account)
+    check(!isInspectionLogin(account) && (!reservedAccount(account) || (account !== 'inspector' && Object.hasOwn(passwords, account))), '该账号不可分配，请填写团队成员账号', expectedRole)
     const existing = store.user(account)
     if (existing) {
       check(existing.role === expectedRole, '该账号岗位与项目角色不一致', expectedRole)
@@ -375,11 +382,11 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
         check(origin.host === req.headers.host && ['http:', 'https:'].includes(origin.protocol), '不允许跨站提交', undefined, 403)
       }
       const [, resource, projectId, item, detail, sub] = parts
-      if (resource === 'login-options' && method === 'GET') return send(res, 200, { remember: rememberInspectionLogin })
+      if (resource === 'login-options' && method === 'GET') return send(res, 200, { remember: rememberInspectionLogin, demo_accounts:hints, mode:remote ? 'remote' : 'mock' })
       if (resource === 'register' && method === 'POST') {
         const body = await json(req)
         const account = clean(body.account)
-        check(!isInspectionLogin(account) && !Object.hasOwn(passwords, account) && !store.user(account), '账号已存在', 'account', 409, 'account_exists')
+        check(!isInspectionLogin(account) && !reservedAccount(account) && !store.user(account), '账号已存在', 'account', 409, 'account_exists')
         const created = store.createUser({ ...body, role: 'operations' }, 'self-register')
         const token = store.login(created.account)
         res.setHeader('Set-Cookie', 'workbench=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400')
@@ -392,7 +399,7 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
         const account = inspection ? 'inspector' : login
         const expected = (account !== 'inspector' || inspection) && Object.hasOwn(passwords, account) ? passwords[account] : undefined
         const equal = timingSafeEqual(Buffer.from(hash(supplied)), Buffer.from(hash(expected ?? 'invalid')))
-        const localUser = inspection ? null : store.authenticate(account, supplied)
+        const localUser = inspection || reservedAccount(account) ? null : store.authenticate(account, supplied)
         const authenticated = localUser ?? (expected && equal ? { account, ...profile(account) } : null)
         check(authenticated, '账号或密码错误', undefined, 401, 'invalid_login')
         const remembered = rememberInspectionLogin && inspection && body.remember === 'on'
@@ -402,7 +409,8 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
       }
       const token = cookie(req)
       const account = store.account(token)
-      check(account, '请登录', undefined, 401, 'login_required')
+      check(account && (!reservedAccount(account) || (Object.hasOwn(passwords,account) &&
+        (account === 'inspector' || token.startsWith(remote ? 'remote-' : 'mock-')))), '请登录', undefined, 401, 'login_required')
       if (resource === 'me' && method === 'GET') {
         if (rememberInspectionLogin && account === 'inspector' && store.renewRememberedLogin(token)) setSessionCookie(res, token, true)
         return send(res, 200, { account, ...profile(account) })
@@ -809,14 +817,10 @@ export function createApp(store: Store = openStore(), passwords = demoPasswords,
   return { app, background, store }
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  const passwords = {
-    op_lin: process.env.WORKBENCH_PASSWORD_OP || demoPasswords.op_lin,
-    dir_zhou: process.env.WORKBENCH_PASSWORD_DIRECTOR || demoPasswords.dir_zhou,
-    reviewer_wu: process.env.WORKBENCH_PASSWORD_REVIEWER || demoPasswords.reviewer_wu,
-    owner_chen: process.env.WORKBENCH_PASSWORD_OWNER || demoPasswords.owner_chen,
-    ...(process.env.WORKBENCH_INSPECTION_MODE === '1' && process.env.WORKBENCH_INSPECTION_PASSWORD
-      ? { inspector: process.env.WORKBENCH_INSPECTION_PASSWORD } : {}),
-  }
-  const { app } = createApp(openStore(process.env.WORKBENCH_DB || undefined), passwords)
+  const config = startupConfig()
+  console.log(config.mode === 'mock' ? '本机模拟模式' : '真实模式，生成任务可能计费。')
+  if (config.mode === 'mock') for (const warning of voiceWarnings()) console.warn(warning)
+  loginPolicy() // Reject invalid credentials before opening or migrating the project database.
+  const { app } = createApp(openStore(process.env.WORKBENCH_DB || undefined))
   app.listen(Number(process.env.PORT || 3180), '127.0.0.1', () => console.log('工作台 http://127.0.0.1:' + (process.env.PORT || 3180)))
 }

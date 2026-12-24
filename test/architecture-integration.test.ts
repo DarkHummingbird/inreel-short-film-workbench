@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import {sample,actor,op,masterFixture} from './task-fixture.ts'
 import {finished} from 'node:stream/promises'
 import {Writable} from 'node:stream'
@@ -27,7 +28,7 @@ import {tickets} from '../src/review-policy.ts'
 
 // Drive the HTTP handler directly. No listening socket or external transport.
 function handler(db){
-  const {app}=createApp(db,{},undefined,async()=>assert.fail('unexpected transport'))
+  const {app}=createApp(db,memberPasswords(),undefined,async()=>assert.fail('unexpected transport'))
   assert.equal(app.listening,false)
   return async function req(who,url,body?,key='x'){
     const input=Object.assign(Readable.from([Buffer.from(JSON.stringify(body??{}))]),{

@@ -3,6 +3,10 @@ data/
 .venv-scene/
 .env
 .env.*
+*.env
+!.env.example
+provider-config/
+provider-config.json
 test-results/
 docs/
 HANDOFF.md

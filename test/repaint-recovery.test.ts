@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -81,7 +82,8 @@ test('局部重绘断线后查询原任务，重启恢复回执并去重逻辑�
   }) as typeof fetch
 
   const db = join(folder, 'isolated.sqlite')
-  let instance = createApp(openStore(db), undefined, undefined, transport)
+  const passwords = memberPasswords()
+  let instance = createApp(openStore(db), passwords, undefined, transport)
   let origin: string
   let cookies: Record<string, string>
   const directorName = 'dir_zhou'
@@ -91,7 +93,7 @@ test('局部重绘断线后查询原任务，重启恢复回执并去重逻辑�
     instance.app.listen(0, '127.0.0.1')
     await once(instance.app, 'listening')
     origin = 'http://127.0.0.1:' + (instance.app.address() as {port:number}).port
-    for (const [account, password] of [[directorName,'zhou-demo'],[operatorName,'lin-demo']]) {
+    for (const [account, password] of [[directorName,passwords.dir_zhou],[operatorName,passwords.op_lin]]) {
       const login = await fetch(origin + '/api/login', { method:'POST', body:JSON.stringify({ account, password }) })
       assert.equal(login.status,200)
       cookies[account] = login.headers.get('set-cookie')!.split(';')[0]
@@ -148,7 +150,7 @@ test('局部重绘断线后查询原任务，重启恢复回执并去重逻辑�
 
   await stop()
   breakDownload = false
-  instance = createApp(openStore(db), undefined, undefined, transport)
+  instance = createApp(openStore(db), passwords, undefined, transport)
   await start()
   const recovered = await finish(originalTask.id,'succeeded')
   assert.equal(recovered.provider_job_id,'repaint-1')
@@ -181,7 +183,7 @@ test('局部重绘断线后查询原任务，重启恢复回执并去重逻辑�
   const cleanup = await post('jobs/cleanup',{},200,operatorName)
   assert.ok(cleanup.result.retained.includes(unknown.id))
   await stop()
-  instance = createApp(openStore(db), undefined, undefined, transport)
+  instance = createApp(openStore(db), passwords, undefined, transport)
   await start()
   await finish(unknown.id,'awaiting_query')
   assert.equal((await submit(unknownPayload)).id,unknown.id)

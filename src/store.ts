@@ -292,7 +292,9 @@ export function openStore(filename = join(dataDir, 'workbench.sqlite')) {
       })
     },
     login(account: string, remember = false) {
-      const token = (remember ? 'remember-' : '') + id() + id()
+      // The prefix is part of the hashed token. A demo cookie must never authorize real work.
+      const prefix = remember ? 'remember-' : (process.env.MODEL_MODE ?? 'mock') === 'mock' ? 'mock-' : 'remote-'
+      const token = prefix + id() + id()
       db.prepare('INSERT INTO session VALUES (?, ?, ?)').run(hash(token), account, Date.now() + (remember ? 365 : 1) * 86400000)
       return token
     },

@@ -33,7 +33,7 @@ const skills: Record<string, SkillRecord> = {
     version: '4.6.0',
     source:'contracts/skill-sources/video-storyboard/SKILL.md + contracts/skill-sources/promotion/shot-design.md',
     mode:'prompt_injection', injected_to_model:true,
-    executed_steps:['agent_prompt'], license:'来源仓库未随附独立许可证；仅在本项目内按其方法改编并保留来源',
+    executed_steps:['agent_prompt'], license:'MIT · Copyright (c) 2026 agentara · github.com/fanshuning/agentara-skills',
     adaptation:'保留人物、服装、道具和空间连续，镜头变化与动作节拍要求；增加场景组复用判定；改为输出本项目分镜 JSON，不生成 PNG/Markdown 文件。',
     not_executed:['scene-XX.png 图片表格','scene-XX.md 文件导出','九宫格图片生成'],
     instruction: readFileSync(new URL('../contracts/skill-sources/promotion/shot-design.md', import.meta.url),'utf8').trim(),
@@ -62,7 +62,7 @@ const skills: Record<string, SkillRecord> = {
   vfx: {
     id: 'visual-video-adapted',
     version: '4.6.0',
-    source:'contracts/skill-sources/visual-video/SKILL.md + references/dramaturgy.md + references/universal-rules.md + contracts/skill-sources/promotion/video-direction.md',
+    source:'contracts/skill-sources/visual-video/references/dramaturgy.md + contracts/skill-sources/visual-video/references/universal-rules.md + contracts/skill-sources/promotion/video-direction.md',
     mode:'prompt_injection', injected_to_model:true,
     executed_steps:['agent_prompt'], license:'CC BY 4.0 · Serge Shima · github.com/smixs/visual-skills',
     adaptation:'保留原有视觉叙事方法，按取景范围、刺激与反应设计表演，补充动机明确的运镜、回接与多视图核对。',

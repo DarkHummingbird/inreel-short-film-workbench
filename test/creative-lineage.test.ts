@@ -1,3 +1,4 @@
+import {memberPasswords} from './login-fixture.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {setupControl} from './control-fixture.ts'
@@ -77,11 +78,12 @@ assert.deepEqual(apply(latest,actor,'characters',group).data,cards.data)
 assert.throws(()=>apply(latest,actor,'characters',group))
 })
 
-function routes(t:any){
+function routes(t:any,mode?:string){
   const c=setupControl(t)
+  if(mode==='mock')process.env.MODEL_MODE='mock'
   const {store,p,reply}=c
   store.save(p)
-  const {app,background}=createApp(store,{},undefined,async(_,opts)=>reply(opts!))
+  const {app,background}=createApp(store,memberPasswords(),undefined,async(_,opts)=>reply(opts!))
   assert.equal(app.listening,false)
   const route=app.listeners('request')[0] as any
   let key=0
@@ -102,8 +104,7 @@ function routes(t:any){
 }
 
 for(const mode of ['mock','remote'])test('2.1 只提交零工单 '+mode,async t=>{
- const {p,store,post,calls,background}=routes(t)
- if(mode==='mock')process.env.MODEL_MODE='mock'
+ const {p,store,post,calls,background}=routes(t,mode)
  const result=await post('brief/submit',{data:{raw:'只提交新版需求'},submit_only:true,auto_dispatch:false},op)
  assert.equal(result.status,200)
  await background.idle()
@@ -145,7 +146,7 @@ test('2.8 T14 F11 F12 团队可见性和脱敏占位往返',async t=>{
  assert.equal(save.status,200)
  assert.equal(store.get(p.id).brief.raw,text)
  assert.equal((await post('brief',{data:{raw:a.brief.raw+'x'}},op)).status,409)
- assert.equal((await get('guest')).status,403)
+ assert.equal((await get('outside_team')).status,403)
  assert.deepEqual(calls,[])
  // Use the known synthetic brief for a real, non-empty handoff through the request handler.
  const live=store.get(p.id)
