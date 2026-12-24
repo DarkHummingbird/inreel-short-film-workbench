@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "properties": {
+    "scope": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1
+    },
+    "value": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 24000,
+          "minLength": 1
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "instruction": {
+      "type": "string",
+      "maxLength": 2000,
+      "minLength": 1
+    },
+    "requirements": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 400,
+        "minLength": 1
+      }
+    },
+    "context": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "scope",
+    "value",
+    "instruction",
+    "requirements",
+    "context"
+  ],
+  "additionalProperties": false
+}

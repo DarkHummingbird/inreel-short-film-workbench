@@ -3,6 +3,14 @@
   "title": "创意策划输入",
   "type": "object",
   "properties": {
+    "fact_table":{"type":"object","properties":{
+      "source":{"type":"array","items":{"type":"string"}},
+      "required":{"type":"array","items":{"type":"string"}},
+      "ending":{"type":["string","null"]},
+      "boundaries":{"type":"array","items":{"type":"object"}},
+      "freedom":{"type":"string"}
+    },"required":["source","required","ending","freedom"],"additionalProperties":false},
+    "promotion_analysis": {"type": "object", "properties": {"core_promise": {"type": "string", "minLength": 1, "pattern": "\\S"}, "difference": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_path": {"type": "string", "minLength": 1, "pattern": "\\S"}, "watch_reason": {"type": "string", "minLength": 1, "pattern": "\\S"}, "withhold": {"type": "string", "minLength": 1, "pattern": "\\S"}, "highlights": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"quote": {"type": "string", "minLength": 1, "pattern": "\\S"}, "purpose": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["quote", "purpose"], "additionalProperties": false}}}, "required": ["core_promise", "difference", "audience", "emotional_path", "watch_reason", "withhold", "highlights"], "additionalProperties": false},
     "project_id": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -63,8 +71,12 @@
           "anyOf": [
             {
               "enum": [
+                "AUTO",
+                "SOLO",
+                "ENSEMBLE",
                 "BL",
-                "GL"
+                "GL",
+                "BG"
               ]
             },
             {
@@ -185,8 +197,7 @@
         ],
         "additionalProperties": false
       },
-      "minItems": 2,
-      "maxItems": 2
+      "minItems": 1
     },
     "canon_facts": {
       "type": "array",

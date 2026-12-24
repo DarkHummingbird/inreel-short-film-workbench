@@ -1,0 +1,172 @@
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "enum": [
+        "ok",
+        "needs_input",
+        "unsupported"
+      ]
+    },
+    "result": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "fact_checks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "target_id": {"type":"string"},
+                  "speaker_id":{"type":"string"},
+                  "source_id": {"type":"string"},
+                  "quote": {"type":"string","minLength":1,"maxLength":250},
+                  "finding": {"type":"string","minLength":1,"maxLength":500},
+                  "verdict": {"enum":["consistent","conflict","ambiguous"]}
+                },
+                "required":["target_id","source_id","finding","verdict"],
+                "additionalProperties":false
+              }
+            },
+            "target_key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "coverage": {
+              "type": "object",
+              "properties": {
+                "production": {
+                  "enum": [
+                    "checked",
+                    "missing",
+                    "not_applicable"
+                  ]
+                },
+                "compliance": {
+                  "enum": [
+                    "checked",
+                    "missing",
+                    "not_applicable"
+                  ]
+                }
+              },
+              "required": [
+                "production",
+                "compliance"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "target_key",
+            "coverage"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "issues": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "enum": [
+              "production",
+              "compliance"
+            ]
+          },
+          "priority": {"enum":["P1","P2","P3"]},
+          "missing_clause": {"type":"string","minLength":3,"maxLength":120},
+          "severity": {
+            "enum": [
+              "suggestion",
+              "review"
+            ]
+          },
+          "entity": {"type":"string","minLength":1,"maxLength":100},
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "evidence_id": {
+                  "type": "string",
+                  "pattern": "^E[1-9][0-9]*$"
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 250
+                }
+              },
+              "required": [
+                "evidence_id"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "rule_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "maxItems": 4,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
+          },
+          "impact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          },
+          "suggestion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1200
+          }
+        },
+        "required": [
+          "category",
+          "severity",
+          "message",
+          "evidence",
+          "rule_ids",
+          "impact",
+          "suggestion"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "missing": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    }
+  },
+  "required": [
+    "status",
+    "result",
+    "issues",
+    "missing"
+  ],
+  "additionalProperties": false
+}

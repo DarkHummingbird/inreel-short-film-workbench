@@ -119,6 +119,31 @@ test('百炼请求协议、首帧能力、用量与原任务查询', async () =>
   })) as typeof fetch)
   await assert.rejects(() => invalidVision.json('读取图片并输出 JSON', { task:'layout' }, 'vision', [stored]),
     /不是 JSON 对象（实际返回：0\.0）/)
+  for (const [mode,resolution,size] of [['character','1080P','1920*1080'],['keyframe','1440P','1440*2560']]) {
+    const client=dashscope({...config,image:'qwen-image-3.0',resolution},()=>{},transport)
+    await client.startMedia('image',{mode,reference_map:[],image_prompt:'测试'}, {})
+    assert.equal(JSON.parse(sent.at(-1).body).parameters.size,size)
+  }
+  for (const [video,resolution] of [['happywan','480P'],['wan3.0-video-prime','1080P'],['wan2.7-i2v','1080P']]) {
+    const client=dashscope({...config,video,resolution},()=>{},transport)
+    await client.startMedia('video',plan,{'frame@v1':stored})
+    assert.equal(JSON.parse(sent.at(-1).body).parameters.resolution,resolution)
+  }
+  for (const video of ['happywan','happywan-prime']) {
+    const client=dashscope({...config,video,text:'qwen4-max'},()=>{},transport)
+    await client.json('只输出 JSON',{})
+    assert.equal(JSON.parse(sent.at(-1).body).model,'qwen4-max')
+    for (const references of [false,true]) {
+      await client.startMedia('video',{...plan,duration_ms:45000,...(references ? {
+        video_mode:'references',video_references:[{ref:'frame@v1',role:'人物'}],
+      } : {})},{'frame@v1':stored})
+      const body=JSON.parse(sent.at(-1).body)
+      assert.equal(body.model,video)
+      assert.equal(body.input.media[0].type,references?'reference_image':'first_frame')
+      assert.deepEqual(body.parameters,{resolution:'720P',ratio:references?'9:16':'adaptive',duration:45,
+        reference_task_type:references?'reference':'auto',watermark:false,audio:true})
+    }
+  }
 })
 
 test('流式文字任务保留首段回执，收到结束标记后解析 JSON', async () => {
@@ -137,9 +162,13 @@ test('流式文字任务保留首段回执，收到结束标记后解析 JSON', 
     return new Response(data, { headers:{ 'Content-Type':'text/event-stream' } })
   }) as typeof fetch)
   assert.deepEqual(await adapter.json('JSON',{}), { ok:true })
-  assert.deepEqual(receipts[0], { request_id:'req-sse' })
+  assert.equal(receipts[0].request_id,'req-sse')
+  assert.ok(receipts[0].first_event_ms>=0)
   assert.deepEqual(receipts[1].usage, [{ unit:'input_tokens',quantity:8 },{ unit:'output_tokens',quantity:5 }])
-  assert.deepEqual(receipts[2], { model:'qwen-snapshot', requested_model:config.text, reasoning_present:true })
+  assert.equal(receipts[2].transport_phase,'done')
+  assert.equal(receipts[2].model,'qwen-snapshot')
+  assert.equal(receipts[2].requested_model,config.text)
+  assert.equal(receipts[2].reasoning_present,true)
   await assert.rejects(() => adapter.json('JSON',{}), UnknownProviderResult)
   assert.equal(calls,2)
   assert.equal(receipts[3].request_id,'req-sse')
@@ -284,4 +313,27 @@ test('仅在 HTTP 连接尚未建立时重试 POST', async () => {
   }) as typeof fetch)
   await assert.rejects(() => reset.json('JSON', {}), UnknownProviderResult)
   assert.equal(uncertainCalls, 1)
+})
+
+test('流式连接重置只保留已收到 stop 和完整对象的结果，不重复提交',async()=>{
+  for (const [finish,content,success] of [['stop','{"ok":true}',true],['stop','{"ok":',false],[null,'{"ok":true}',false],['length','{"ok":true}',false]] as const){
+    let calls=0
+    const record:any={}
+    const adapter=dashscope({...dashscopeConfig(),textStream:true},(_,v)=>Object.assign(record,v),async(_,init)=>{
+      calls++
+      assert.equal(new Headers(init?.headers).get('accept'),'text/event-stream')
+      let sent=false
+      const body=new ReadableStream({pull(controller){
+        if(sent) return controller.error(Object.assign(new Error('reset'),{code:'ECONNRESET'}))
+        sent=true
+        const chunk={id:'local1',choices:[{finish_reason:finish,delta:{content}}]}
+        controller.enqueue(new TextEncoder().encode('data: '+JSON.stringify(chunk)+'\n\n'))
+      }})
+      return new Response(body,{headers:{'Content-Type':'text/event-stream'}})
+    })
+    if(success) assert.deepEqual(await adapter.json('JSON',{}),{ok:true})
+    else await assert.rejects(()=>adapter.json('JSON',{}),UnknownProviderResult)
+    assert.equal(calls,1)
+    assert.equal(record.transport_phase,success?'stop_before_disconnect':'stream_interrupted')
+  }
 })

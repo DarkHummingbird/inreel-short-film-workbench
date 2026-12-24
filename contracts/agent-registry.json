@@ -1,6 +1,22 @@
 {
   "contract_version": "1.1.0",
   "agents": {
+    "text_revision": {
+      "name": "对话修改",
+      "system_prompt": "agents/text_revision/system.md",
+      "input_schema": "agents/text_revision/input.schema.json",
+      "output_schema": "agents/text_revision/output.schema.json",
+      "example": "agents/text_revision/example.json",
+      "failure_guide": "agents/text_revision/failure.md"
+    },
+    "text_review": {
+      "name": "文字审核",
+      "system_prompt": "agents/text_review/system.md",
+      "input_schema": "agents/text_review/input.schema.json",
+      "output_schema": "agents/text_review/output.schema.json",
+      "example": "agents/text_review/example.json",
+      "failure_guide": "agents/text_review/failure.md"
+    },
     "director": {
       "name": "导演",
       "system_prompt": "agents/director/system.md",

@@ -32,7 +32,7 @@
               "minItems": 0
             },
             "first_frame_ref": {
-              "type": "string",
+              "type": ["string","null"],
               "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}@v[1-9][0-9]*$"
             },
             "reference_assets": {

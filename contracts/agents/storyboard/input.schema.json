@@ -3,6 +3,15 @@
   "title": "分镜师输入",
   "type": "object",
   "properties": {
+    "fact_table":{"type":"object","properties":{
+      "source":{"type":"array","items":{"type":"string"}},
+      "required":{"type":"array","items":{"type":"string"}},
+      "ending":{"type":["string","null"]},
+      "boundaries":{"type":"array","items":{"type":"object"}},
+      "freedom":{"type":"string"}
+    },"required":["source","required","ending","freedom"],"additionalProperties":false},
+    "promotion_analysis": {"type": "object", "properties": {"core_promise": {"type": "string", "minLength": 1, "pattern": "\\S"}, "difference": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_path": {"type": "string", "minLength": 1, "pattern": "\\S"}, "watch_reason": {"type": "string", "minLength": 1, "pattern": "\\S"}, "withhold": {"type": "string", "minLength": 1, "pattern": "\\S"}, "highlights": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"quote": {"type": "string", "minLength": 1, "pattern": "\\S"}, "purpose": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["quote", "purpose"], "additionalProperties": false}}}, "required": ["core_promise", "difference", "audience", "emotional_path", "watch_reason", "withhold", "highlights"], "additionalProperties": false},
+    "segment_seconds":{"type":"integer","minimum":2,"maximum":45},
     "project_id": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -38,6 +47,16 @@
         "additionalProperties": false
       },
       "minItems": 1
+    },
+    "director_revision": {
+      "type": "object",
+      "properties": {
+        "ref": { "type": "string" },
+        "draft": { "type": "object" },
+        "instructions": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+      },
+      "required": ["ref", "draft", "instructions"],
+      "additionalProperties": false
     },
     "task_request": {
       "anyOf": [
@@ -107,14 +126,18 @@
             ],
             "additionalProperties": false
           },
-          "minItems": 2,
-          "maxItems": 2
+          "minItems": 1
         },
         "beats": {
           "type": "array",
           "items": {
             "type": "object",
             "properties": {
+              "budget_ms": { "type": "integer", "minimum": 1 },
+              "audience_arc": {"type": "object", "properties": {"dramatic_function": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience_question": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_shift": {"type": "string", "minLength": 1, "pattern": "\\S"}, "transition_intent": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["dramatic_function", "audience_question", "emotional_shift", "transition_intent"], "additionalProperties": false},
+"source_event": { "type": "string", "minLength": 1 },
+              "reveal": { "type": "string", "minLength": 1 },
+              "sound": { "type": "string", "minLength": 1 },
               "beat_id": {
                 "type": "string",
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -140,6 +163,7 @@
                       "type": "string",
                       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
                     },
+                    "audio_source": { "enum": ["live", "playback", "voiceover", "offscreen"] },
                     "speaker_id": {
                       "type": "string",
                       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -214,8 +238,12 @@
           "anyOf": [
             {
               "enum": [
+                "AUTO",
+                "SOLO",
+                "ENSEMBLE",
                 "BL",
-                "GL"
+                "GL",
+                "BG"
               ]
             },
             {
@@ -351,6 +379,11 @@
       "minItems": 0
     },
     "planned_shot_count": {
+      "description": "旧任务的镜头数建议，仅用于兼容既有请求",
+      "type": ["integer", "null"],
+      "minimum": 1
+    },
+    "max_shot_count": {
       "anyOf": [
         {
           "type": "integer",
@@ -368,8 +401,11 @@
     "task_request",
     "approved_script",
     "brief",
-    "reference_assets",
-    "planned_shot_count"
+    "reference_assets"
+  ],
+  "oneOf": [
+    { "required": ["max_shot_count"] },
+    { "required": ["planned_shot_count"] }
   ],
   "additionalProperties": false
 }

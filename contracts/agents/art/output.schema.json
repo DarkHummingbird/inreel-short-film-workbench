@@ -18,7 +18,7 @@
             "mode": {
               "enum": [
                 "character",
-                "keyframe",
+                "keyframe", "visual_board",
                 "layout",
                 "prop_plan",
                 "location",
@@ -126,8 +126,7 @@
                           "required": ["character_id", "start_x", "start_y", "via_x", "via_y", "end_x", "end_y", "facing"],
                           "additionalProperties": false
                         },
-                        "minItems": 0,
-                        "maxItems": 2
+                        "minItems": 0
                       }
                     },
                     "required": ["shot_id", "camera", "characters"],
@@ -148,6 +147,15 @@
                   "name": { "type": "string", "minLength": 1 },
                   "description": { "type": "string", "minLength": 1 },
                   "category": { "enum": ["scene_dressing", "story_prop"] },
+                  "views":{"type":"array","maxItems":40,"items":{
+                    "type":"object","additionalProperties":false,
+                    "required":["shot_id","view","start_s","end_s","method","reason"],
+                    "properties":{
+                      "shot_id":{"type":"string"},"view":{"type":"string","minLength":1,"maxLength":40},
+                      "start_s":{"type":"number","minimum":0},"end_s":{"type":"number","exclusiveMinimum":0},
+                      "method":{"enum":["image","text"]},"reason":{"type":"string","minLength":1}
+                    }
+                  }},
                   "needs_generation": { "type": "boolean" },
                   "shot_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true }
                 },
@@ -214,7 +222,7 @@
               "required": ["mode", "props"]
             },
             {
-              "properties": { "mode": { "enum": ["character", "keyframe", "location", "prop", "location_view"] } },
+              "properties": { "mode": { "enum": ["character", "keyframe", "visual_board", "location", "prop", "location_view"] } },
               "required": ["mode", "image_prompt", "avoid", "reference_map", "composition", "continuity_checks"]
             }
           ],

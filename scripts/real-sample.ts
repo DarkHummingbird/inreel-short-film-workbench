@@ -67,7 +67,7 @@ try {
     const input = structuredClone(contract.examples[0].input)
     input.approved_script.beats = input.approved_script.beats.slice(0, 1)
     input.brief.target_duration_ms = 2000
-    input.planned_shot_count = 1
+    input.max_shot_count = 1
     input.task_request = '只把 B01 转成一条 2000 毫秒分镜，保持无对白。每个描述字段写一句短语。'
     schema('storyboard', 'input', input)
     const output = await adapter.json(contract.prompt + '\n输出一个符合以下 Schema 的 JSON 对象：\n' + JSON.stringify(contract.outputSchema), input, 'storyboard')

@@ -1,0 +1,563 @@
+[
+  {
+    "case_id": "E01",
+    "title": "入口分流",
+    "roles": [
+      "producer",
+      "creative",
+      "director"
+    ],
+    "owner": "运营",
+    "variants": [
+      "personal",
+      "team"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/dispatch-parity.test.ts",
+    "expected": "个人待选、团队草稿，拒绝空故事",
+    "forbidden": "自动选案",
+    "allowed": [
+      "concept.status"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E02",
+    "title": "长文与附件",
+    "roles": [
+      "art",
+      "text_revision",
+      "text_review"
+    ],
+    "owner": "编导",
+    "variants": [
+      "raw8",
+      "raw2399",
+      "raw2400",
+      "raw2560",
+      "file8",
+      "file2399",
+      "file2400",
+      "file2560"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/context-delivery.test.ts",
+    "expected": "生产、审核、修改均收到必保项",
+    "forbidden": "截断要求",
+    "allowed": [
+      "prompt"
+    ],
+    "level": "backend",
+    "observation": "B",
+    "manual": null
+  },
+  {
+    "case_id": "E03",
+    "title": "双案区分",
+    "roles": [
+      "creative"
+    ],
+    "owner": "编导",
+    "variants": [
+      "duplicate",
+      "distinct"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/task-spec.test.ts",
+    "expected": "拦截同事件，保留差异方案待选",
+    "forbidden": "自动决定优劣",
+    "allowed": [
+      "concept"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": "双案吸引力与改判依据"
+  },
+  {
+    "case_id": "E04",
+    "title": "发言与回接",
+    "roles": [
+      "writer",
+      "storyboard"
+    ],
+    "owner": "编剧",
+    "variants": [
+      "flashback",
+      "repeat",
+      "playback"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/shooting-sheet.test.ts",
+    "expected": "按事件、声源、行号编译",
+    "forbidden": "恢复已删台词",
+    "allowed": [
+      "sheet"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E05",
+    "title": "跨组持物",
+    "roles": [
+      "director",
+      "storyboard",
+      "writer"
+    ],
+    "owner": "编导",
+    "variants": [
+      "handoff"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/director-staging.test.ts",
+    "expected": "两组修正持物，越权交上游",
+    "forbidden": "覆盖剧本",
+    "allowed": [
+      "staging"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E06",
+    "title": "旧分镜",
+    "roles": [
+      "art",
+      "vfx"
+    ],
+    "owner": "工程",
+    "variants": [
+      "layout_plan",
+      "prop_plan",
+      "location_reference",
+      "keyframe",
+      "visual_board",
+      "video"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/task-input.test.ts",
+    "expected": "拒绝旧版，保留独立定妆",
+    "forbidden": "旧稿外发",
+    "allowed": [],
+    "level": "backend",
+    "observation": "A",
+    "manual": null
+  },
+  {
+    "case_id": "E07",
+    "title": "组镜缺口",
+    "roles": [
+      "storyboard"
+    ],
+    "owner": "分镜",
+    "variants": [
+      "segments"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/storyboard-fields.test.ts",
+    "expected": "只补切点，缺组不猜，拆合保留对白",
+    "forbidden": "改写原句",
+    "allowed": [
+      "end_s"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E08",
+    "title": "目标归属",
+    "roles": [
+      "art"
+    ],
+    "owner": "美术",
+    "variants": [
+      "targets"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/task-input.test.ts",
+    "expected": "仅省略才默认，拒绝别组",
+    "forbidden": "非法镜号回落",
+    "allowed": [],
+    "level": "backend",
+    "observation": "C",
+    "manual": null
+  },
+  {
+    "case_id": "E09",
+    "title": "争议裁决",
+    "roles": [
+      "director",
+      "text_review"
+    ],
+    "owner": "审核",
+    "variants": [
+      "change",
+      "evidence",
+      "conflict"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/review-arbitration.test.ts",
+    "expected": "只补一次，仍不完整转人",
+    "forbidden": "覆盖硬事实和合规",
+    "allowed": [],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E10",
+    "title": "来源派工",
+    "roles": [
+      "vfx",
+      "text_review"
+    ],
+    "owner": "视效",
+    "variants": [
+      "label",
+      "body"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/repair-routing.test.ts",
+    "expected": "标签交绑定，正文只改场景",
+    "forbidden": "越权改标签",
+    "allowed": [
+      "scene"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E11",
+    "title": "手部不可见",
+    "roles": [
+      "vfx",
+      "storyboard"
+    ],
+    "owner": "视效",
+    "variants": [
+      "open",
+      "locked"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/repair-routing.test.ts",
+    "expected": "可调交视效，锁定交分镜",
+    "forbidden": "改锁定机位",
+    "allowed": [
+      "composition"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": "手部动作可见性"
+  },
+  {
+    "case_id": "E12",
+    "title": "声源编译",
+    "roles": [
+      "vfx"
+    ],
+    "owner": "视效",
+    "variants": [
+      "live",
+      "offscreen",
+      "playback",
+      "voiceover"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/shooting-sheet.test.ts",
+    "expected": "固定说明仅现场一次",
+    "forbidden": "重复口型指令",
+    "allowed": [
+      "sheet"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E13",
+    "title": "问题身份",
+    "roles": [
+      "text_review"
+    ],
+    "owner": "审核",
+    "variants": [
+      "identity"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/finding-identity.test.ts",
+    "expected": "属性分开、同根合并、复发单计",
+    "forbidden": "建议阻断",
+    "allowed": [],
+    "level": "backend",
+    "observation": "E",
+    "manual": null
+  },
+  {
+    "case_id": "E14",
+    "title": "采用与撤销",
+    "roles": [
+      "text_revision"
+    ],
+    "owner": "编导",
+    "variants": [
+      "inherit"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/preference-scope.test.ts",
+    "expected": "仅采用后继承，撤销后隔离",
+    "forbidden": "旧稿写回",
+    "allowed": [
+      "action",
+      "preference"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E15",
+    "title": "同步审批",
+    "roles": [
+      "post"
+    ],
+    "owner": "后期",
+    "variants": [
+      "language"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/project-index-migration.test.ts",
+    "expected": "保留原声，拒绝旧审批和缺失音乐",
+    "forbidden": "跨语种签署",
+    "allowed": [
+      "subtitle"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": "成片声画同步"
+  },
+  {
+    "case_id": "E16",
+    "title": "前后镜依赖",
+    "roles": [
+      "post",
+      "vfx"
+    ],
+    "owner": "编导",
+    "variants": [
+      "dependency"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/asset-dependencies.test.ts",
+    "expected": "关联复核，无关保留",
+    "forbidden": "误复用失效镜头",
+    "allowed": [
+      "camera"
+    ],
+    "level": "backend",
+    "observation": "F",
+    "manual": "动作、接镜与身份"
+  },
+  {
+    "case_id": "E17",
+    "title": "规则版本",
+    "roles": [
+      "producer"
+    ],
+    "owner": "工程",
+    "variants": [
+      "rules"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/task-identity.test.ts",
+    "expected": "同版去重，变版重算",
+    "forbidden": "未知重发",
+    "allowed": [
+      "rules"
+    ],
+    "level": "backend",
+    "observation": "D",
+    "manual": null
+  },
+  {
+    "case_id": "E18",
+    "title": "恢复边界",
+    "roles": [
+      "controller"
+    ],
+    "owner": "工程",
+    "variants": [
+      "disconnect",
+      "receipt",
+      "review",
+      "task_id",
+      "budget"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/recovery-boundaries.test.ts",
+    "expected": "只恢复未完成步骤，未知先核对",
+    "forbidden": "重复发送或计费",
+    "allowed": [
+      "execution"
+    ],
+    "level": "backend",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E19",
+    "title": "批次守恒",
+    "roles": [
+      "controller",
+      "art"
+    ],
+    "owner": "运营",
+    "variants": [
+      "batch"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/control-policy.test.ts",
+    "expected": "十项分别归属，暂停恢复与清理可核",
+    "forbidden": "重复计费",
+    "allowed": [
+      "batch"
+    ],
+    "level": "simulation",
+    "observation": null,
+    "manual": null
+  },
+  {
+    "case_id": "E20",
+    "title": "草稿和提交",
+    "roles": [
+      "producer",
+      "controller"
+    ],
+    "owner": "运营",
+    "variants": [
+      "source"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/task-input.test.ts",
+    "expected": "派工锁提交稿，重复幂等，过期隔离",
+    "forbidden": "覆盖新稿",
+    "allowed": [
+      "brief"
+    ],
+    "level": "backend",
+    "observation": "G",
+    "manual": null
+  },
+  {
+    "case_id": "D01",
+    "title": "续集引用",
+    "roles": [
+      "art"
+    ],
+    "owner": "美术",
+    "variants": [
+      "prop",
+      "props",
+      "prop_views"
+    ],
+    "family": "control-fixtures",
+    "partition": "reproduction",
+    "license": "synthetic-local",
+    "input_version": "1",
+    "rubric": "1",
+    "reference": "test/episode-prop-bindings.test.ts",
+    "expected": "导入一个候选，无自动道具绑定",
+    "forbidden": "回写旧集",
+    "allowed": [
+      "episode"
+    ],
+    "level": "backend",
+    "observation": "D01",
+    "manual": null
+  }
+]

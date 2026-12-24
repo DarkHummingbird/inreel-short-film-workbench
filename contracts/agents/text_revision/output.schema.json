@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 24000,
+          "minLength": 1
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1
+    },
+    "requirement": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "pattern": "^[a-z0-9_-]{1,40}$"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 400,
+                  "minLength": 1
+                }
+              ]
+            }
+          },
+          "required": [
+            "key",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  },
+  "required": [
+    "value",
+    "note"
+  ],
+  "additionalProperties": false
+}

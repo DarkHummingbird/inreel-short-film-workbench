@@ -3,6 +3,7 @@
   "title": "制片输入",
   "type": "object",
   "properties": {
+    "intent": {"enum":["prepare","roles","analysis","facts"]},
     "project_id": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -75,6 +76,9 @@
     "project_settings": {
       "type": "object",
       "properties": {
+        "ending_constraint": {"type": ["string","null"]},
+        "must_keep": {"type":"array","items":{"type":"string"}},
+        "audience": {"type":["string","null"]},
         "goal": {
           "enum": [
             "original_validation",
@@ -85,8 +89,12 @@
           "anyOf": [
             {
               "enum": [
+                "AUTO",
+                "SOLO",
+                "ENSEMBLE",
                 "BL",
-                "GL"
+                "GL",
+                "BG"
               ]
             },
             {

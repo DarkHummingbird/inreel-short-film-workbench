@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 
 export const fixture = JSON.parse(readFileSync(new URL('../contracts/fixtures/last-train.json', import.meta.url), 'utf8'))
 export const languages = ['zh-CN', 'en', 'th']
+export const storyThemes = ['AUTO', 'SOLO', 'ENSEMBLE', 'GL', 'BL', 'BG']
 export const accounts = { op_lin: 'operations', dir_zhou: 'director', reviewer_wu: 'reviewer', owner_chen: 'owner', guest: 'guest' }
 export const dataDir = resolve(process.env.DATA_DIR || 'data')
 export const now = () => new Date().toISOString()

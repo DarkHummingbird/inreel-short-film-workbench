@@ -118,7 +118,7 @@
       ]
     },
     "reference_assets": [],
-    "planned_shot_count": 5
+    "max_shot_count": null
   },
   "output": {
     "status": "ok",

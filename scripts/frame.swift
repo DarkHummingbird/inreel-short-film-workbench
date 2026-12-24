@@ -59,9 +59,22 @@ if shot >= 0 {
     text("模拟分镜  /  S0" + String(shot == 14 ? 4 : shot), 37, 12, 0xB9AAC8, .medium)
 }
 if !subtitle.isEmpty {
-    color(0x101015, 0.88).setFill()
-    NSBezierPath(roundedRect: NSRect(x: 12, y: 73, width: 336, height: 49), xRadius: 7, yRadius: 7).fill()
-    text(subtitle, 74, 17, 0xFFFFFF, .semibold)
+    let style = NSMutableParagraphStyle()
+    style.alignment = .center
+    let shadow = NSShadow()
+    shadow.shadowColor = color(0x000000, 0.72)
+    shadow.shadowBlurRadius = 3
+    shadow.shadowOffset = NSSize(width: 0, height: -1)
+    let font = NSFont(name: "PingFangSC-Medium", size: 17) ?? NSFont.systemFont(ofSize: 17, weight: .medium)
+    let attributes: [NSAttributedString.Key: Any] = [
+        .font: font,
+        .foregroundColor: color(0xFFFFFF),
+        .paragraphStyle: style,
+        .strokeColor: color(0x000000, 0.65),
+        .strokeWidth: -0.45,
+        .shadow: shadow,
+    ]
+    NSAttributedString(string: subtitle, attributes: attributes).draw(in: NSRect(x: 18, y: 78, width: 324, height: 40))
 }
 image.unlockFocus()
 let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!

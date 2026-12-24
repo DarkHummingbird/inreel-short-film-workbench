@@ -14,7 +14,7 @@ test('场景、道具和场景新视角生成使用当前分镜与已绑定场�
   const p = createProject('素材生成', 'op_lin'), actor = 'dir_zhou'
   const brief = put(p, actor, 'brief', { ...clone(fixture.brief), raw:'咖啡馆', planned_shot_count:5 }, null)
   p.current.brief = brief.ref
-  const script = put(p, actor, 'script', clone(fixture.script), null)
+  const script = put(p, actor, 'script', {...clone(fixture.script),new_elements:['窗边有一盆绿植']}, null)
   p.active['2'] = 'check2@v1'
   p.confirmations['check2@v1'] = { ref:'check2@v1', artifact_ref:script.ref }
   const shots=clone(fixture.shots), shot=shots[0]
@@ -24,18 +24,24 @@ test('场景、道具和场景新视角生成使用当前分镜与已绑定场�
   const scene=queue(p,actor,{task:'location_reference',shot_id:shot.shot_id})
   const storyboardJob=queue(p,actor,{task:'storyboard'})
   const storyboardPreview=previewJob(p,actor,{task:'storyboard'})
+  assert.deepEqual(scene.plan.input.approved_additions,script.data.new_elements)
+  assert.deepEqual(storyboardJob.plan.input.approved_script.new_elements,script.data.new_elements)
   assert.equal(storyboardJob.skill.mode,'prompt_injection')
   assert.equal(storyboardJob.skill.injected_to_model,true)
-  assert.equal(storyboardJob.skill.id,'video-storyboard-adapted')
+  assert.equal(storyboardJob.skill.id,'promotion-storyboard')
   assert.match(storyboardJob.skill.source,/video-storyboard\/SKILL\.md/)
   assert.match(storyboardJob.skill.instruction,/相邻镜头/)
   assert.match(storyboardJob.skill.instruction,/不要创建或声称已生成/)
   assert.deepEqual(storyboardJob.skill.not_executed,['scene-XX.png 图片表格','scene-XX.md 文件导出','九宫格图片生成'])
-  assert.match(composeSkillPrompt(storyboardJob.skill),/本次任务工作方法（video-storyboard-adapted@1\.3\.0）/)
+  assert.match(composeSkillPrompt(storyboardJob.skill),/本次任务工作方法（promotion-storyboard@4\.6\.0）/)
+  assert.match(storyboardPreview.agent_prompt,/已删原句不写进画外声/)
   assert.match(storyboardPreview.note,/只显示将使用的素材/)
-  assert.match(storyboardPreview.agent_prompt,/video-storyboard-adapted/)
+  assert.match(storyboardPreview.agent_prompt,/promotion-storyboard/)
   assert.equal(storyboardJob.agent_prompt, storyboardPreview.agent_prompt)
   assert.equal(scene.plan.input.mode,'location')
+  assert.equal(scene.plan.input.shot,null)
+  assert.ok(scene.plan.input.scene_context.spatial_cues[0].includes(shot.shot_id))
+  assert.ok(!scene.plan.input.scene_context.spatial_cues[0].includes(shot.action))
   assert.ok(scene.plan.input.scene_context.master_views.includes('primary'))
   assert.equal(scene.skill.id,'scene-package-adapted')
   assert.match(scene.skill.instruction,/每个视角独立生成/)
@@ -113,7 +119,7 @@ test('场景、道具和场景新视角生成使用当前分镜与已绑定场�
   assert.match(multi.skill.instruction,/身体微动作/)
   assert.match(multi.skill.instruction,/结尾画面/)
   assert.match(multi.skill.instruction,/一个主要机位运动/)
-  assert.match(composeSkillPrompt(multi.skill),/visual-video-adapted@1\.2\.0/)
+  assert.match(composeSkillPrompt(multi.skill),/visual-video-adapted@4\.6\.0/)
   assert.equal(multi.agent_prompt, videoPreview.agent_prompt)
   assert.deepEqual(videoPreview.plan.video_references,[{ref:'scene@v1',role:'场景'},{ref:'prop@v1',role:'道具'}])
   assert.throws(()=>queue(p,actor,{task:'video',shot_id:shot.shot_id,video_mode:'references',reference_images:[{ref:'scene@v1',role:'场景'},{ref:'scene@v1',role:'重复'}]}),/不同参考图/)
@@ -186,6 +192,7 @@ test('空间布局与道具规划保存页面读取的成功数据', async () =>
     await background.idle()
     const state = store.get(p.id)
     assert.ok(state.jobs[layout.id].result.data.layout)
+    assert.equal(state.jobs[props.id].auto_review.phase,'passed')
     assert.ok(Array.isArray(state.jobs[props.id].result.data.props))
   } finally {
     store.close()

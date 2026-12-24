@@ -69,14 +69,18 @@
                 ],
                 "additionalProperties": false
               },
-              "minItems": 2,
-              "maxItems": 2
+              "minItems": 1
             },
             "beats": {
               "type": "array",
               "items": {
                 "type": "object",
                 "properties": {
+                  "budget_ms": { "type": "integer", "minimum": 1 },
+                  "audience_arc": {"type": "object", "properties": {"dramatic_function": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience_question": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_shift": {"type": "string", "minLength": 1, "pattern": "\\S"}, "transition_intent": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["dramatic_function", "audience_question", "emotional_shift", "transition_intent"], "additionalProperties": false},
+"source_event": { "type": "string", "minLength": 1 },
+                  "reveal": { "type": "string", "minLength": 1 },
+                  "sound": { "type": "string", "minLength": 1 },
                   "beat_id": {
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -102,6 +106,7 @@
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
                         },
+                        "audio_source": { "enum": ["live", "playback", "voiceover", "offscreen"] },
                         "speaker_id": {
                           "type": "string",
                           "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"

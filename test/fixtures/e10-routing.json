@@ -1,0 +1,6 @@
+[
+  {"scene":"地点甲","role":"地点乙","quote":"地点乙","owner":"binding","writable":[]},
+  {"scene":"地点乙","role":"地点甲","quote":"地点乙","owner":"vfx","writable":["/video_prompt/scene"]},
+  {"scene":"地点乙","role":"地点乙","quote":"地点乙","owner":"human","writable":[]},
+  {"scene":"地点甲","role":"地点甲","quote":"地点乙","owner":"human","writable":[]}
+]

@@ -23,7 +23,7 @@ const expectations = [
   '想法及剧本上传进入同一制作流程，提交保存原文并通知编导。',
   '阅读通知不解锁剧本，运营选定候选才解锁。',
   '剧本退回不解锁分镜，旧版确认被拒，运营通过修改稿。',
-  '角色参考和逐镜关键帧齐全后由编导确认，缺 S05 定位到该镜。',
+  '分镜可先确认，缺 S05 首帧时仅拦截该镜严格首帧请求，补齐后可重新确认。',
   'S04 重抽有单独调用，采用 v2 后画面基准为五镜三句对白、36 秒。',
   '三语分别同步预览和确认，均使用同一画面确认。',
   '三语独立验收，泰语退回和重提不改变英文待审或历史下载。',
@@ -288,9 +288,9 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
     const complete = clone(data)
     delete data.keyframes.S05
     const incomplete = await save('storyboard', data)
-    const missing = await checkpoint(dir, 3, incomplete.ref, 'approve', {}, { code: 422 })
-    assert.equal(missing.field, 'S05')
-    await start('video', { shot_id: 'S01' }, { code: 409 })
+    const early = await checkpoint(dir, 3, incomplete.ref)
+    assert.equal(early.artifact_ref, incomplete.ref)
+    assert.equal((await start('video', { shot_id: 'S05', video_mode:'first_frame' }, { code: 422 })).field, 'shot_id')
     board = (await save('storyboard', complete)).ref
     const record = await checkpoint(dir, 3, board)
     assert.ok(!(await get(op)).notifications.some(n => n.ref === board))
@@ -315,7 +315,12 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
   })
   await run(6, dir, LANG, async () => {
     bgm = fileOf(await job('music'))
-    for (const language of LANG) prepared[language] = await prepareLanguage(language, { thaiBackup: language === 'th' })
+    await start('translate', { language:'en' }, { code:409 })
+    prepared['zh-CN'] = await prepareLanguage('zh-CN')
+    deliveries['zh-CN'] = await assemble('zh-CN', bgm)
+    accepted['zh-CN'] = refOf(deliveries['zh-CN'])
+    await review(accepted['zh-CN'])
+    for (const language of ['en','th']) prepared[language] = await prepareLanguage(language, { thaiBackup: language === 'th' })
     assert.equal(new Set(LANG.map(language => prepared[language].confirmation.upstream)).size, 1)
     return LANG.map(language => prepared[language].confirmation)
   })
@@ -326,14 +331,11 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
     await review(history)
     const historicalBytes = await download(history)
     const alternate = (await asset(dir, 'music', 'alternate.wav', await call(dir, path('media/' + bgm), { binary: true }))).ref
-    deliveries['zh-CN'] = await assemble('zh-CN', bgm)
     deliveries.en = await assemble('en', bgm)
     const alternateDraft = await save('language', { lines:prepared.th.lines, reviewed:true }, { language:'th' })
     await job('preview', { language:'th', music_ref:alternate })
     await checkpoint(dir, 5, alternateDraft.ref)
     deliveries.th = await assemble('th', alternate)
-    accepted['zh-CN'] = refOf(deliveries['zh-CN'])
-    await review(accepted['zh-CN'])
     await download(accepted['zh-CN'])
     await download(refOf(deliveries.en), 403)
     const returned = refOf(deliveries.th)
@@ -439,6 +441,9 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
     // New valid cut after the selected replacement.
     const newer = await save('cut', {})
     await checkpoint(dir, 4, newer.ref)
+    await start('translate', {language:'th'}, {code:409})
+    await prepareLanguage('zh-CN')
+    await review(refOf(await assemble('zh-CN', bgm)))
     const th = await prepareLanguage('th')
     const pending = refOf(await assemble('th', bgm))
     const replacement = await job('video', { shot_id: 'S04', retry_of: thirdS04.id })
@@ -447,6 +452,9 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
     await checkpoint(op, 6, pending, 'approve', {}, { code: 409 })
     const updatedCut = await save('cut', {})
     await checkpoint(dir, 4, updatedCut.ref)
+    await start('translate', {language:'th'}, {code:409})
+    await prepareLanguage('zh-CN')
+    await review(refOf(await assemble('zh-CN', bgm)))
     await download(accepted.en)
     assert.notEqual(updatedCut.ref, newer.ref)
     assert.equal((await get()).active['5:th'], undefined)
@@ -601,13 +609,17 @@ test('《末班车之后》HTTP 验收 AT-01–22', { timeout: 240000 }, async t
     const joined = await save('cut', {})
     await checkpoint(dir, 4, joined.ref)
     const music = fileOf(await job('music'))
+    await start('translate', { language:'th' }, { code:409 })
+    await prepareLanguage('zh-CN', { music })
+    await review(refOf(await assemble('zh-CN', music)))
     await prepareLanguage('th', { music })
     const output = refOf(await assemble('th', music))
     await review(output)
     assert.ok((await download(output)).length)
     const state = await get()
-    assert.deepEqual(Object.values(state.confirmations).map(c => c.step), [1,2,3,4,5,6])
-    assert.deepEqual(Object.values(state.artifacts).filter(a => a.type === 'delivery').map(a => a.language), ['th'])
+    assert.deepEqual(Object.values(state.confirmations).map(c => c.step), [1,2,3,4,5,6,5,6])
+    assert.deepEqual(state.languages, ['th'])
+    assert.deepEqual(Object.values(state.artifacts).filter(a => a.type === 'delivery').map(a => a.language), ['zh-CN','th'])
     // Run semantic rework independently of the main project.
     const semantic = await save('cut', { dialogue: { L03: '你走吧。' } }, { rework: 'story' })
     assert.equal(semantic.type, 'script')

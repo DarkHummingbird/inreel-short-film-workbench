@@ -17,8 +17,20 @@
           "properties": {
             "dispatch": {
               "type": "array",
-              "items": { "enum": ["producer", "creative"] },
-              "prefixItems": [{ "const": "producer" }, { "const": "creative" }],
+              "items": {
+                "enum": [
+                  "producer",
+                  "creative"
+                ]
+              },
+              "prefixItems": [
+                {
+                  "const": "producer"
+                },
+                {
+                  "const": "creative"
+                }
+              ],
               "minItems": 2,
               "maxItems": 2
             },
@@ -46,14 +58,106 @@
               },
               "minItems": 0
             },
+            "quality": {
+              "type": "object"
+            },
+            "risk_responses": {
+              "type": "array",
+              "maxItems": 5,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "decision",
+                  "reason"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "decision": {
+                    "enum": [
+                      "keep",
+                      "revise"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            },
+            "edit_plan": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "operation": {
+                    "enum": [
+                      "content",
+                      "timing",
+                      "structure",
+                      "narrative",
+                      "upstream"
+                    ]
+                  },
+                  "target_ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "context_ids": {"type":"array","items":{"type":"string"},"uniqueItems":true},
+                  "linked_review": {
+                    "type":"object","additionalProperties":false,"required":["id","reason"],
+                    "properties":{"id":{"type":"string","minLength":1},"reason":{"type":"string","pattern":"\\S","maxLength":320}}
+                  },
+                  "acceptance": {"type":"string","pattern":"\\S","maxLength":600},
+                  "pace": {
+                    "type":"object","additionalProperties":false,
+                    "required":["direction"],
+                    "properties":{
+                      "direction":{"enum":["shorten","extend","allow_more","allow_less"]},
+                      "preferred_seconds":{"type":"integer","minimum":1},
+                      "max_extra_seconds":{"type":"integer","minimum":1},
+                      "priority":{"type":"integer","minimum":1,"maximum":5}
+                    }
+                  },
+                  "remove_line_ids": {
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": [
+                  "operation",
+                  "target_ids"
+                ]
+              }
+            },
+            "revision_ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
             "actions": {
               "type": "array",
               "items": {
                 "type": "string",
                 "minLength": 1
               },
-              "minItems": 1,
-              "maxItems": 5
+              "minItems": 1
             },
             "human_decision": {
               "type": "string",
@@ -107,12 +211,19 @@
             {
               "if": {
                 "properties": {
-                  "stage": { "const": 6 }
+                  "stage": {
+                    "const": 6
+                  }
                 }
               },
               "then": {
                 "properties": {
-                  "next_actor": { "enum": ["operations", "reviewer"] }
+                  "next_actor": {
+                    "enum": [
+                      "operations",
+                      "reviewer"
+                    ]
+                  }
                 }
               }
             },

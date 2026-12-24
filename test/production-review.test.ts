@@ -1,3 +1,4 @@
+import {deliveryFixture} from './task-fixture.ts'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createProject } from '../src/store.ts'
@@ -8,12 +9,7 @@ test('历史项目兼容：旧审核账号处理确认节点 6 并通知运营�
   const operator = 'op_lin', director = 'dir_zhou', reviewer = 'reviewer_wu'
   const p = createProject('成片独立审核', operator, { reviewer })
   p.languages = ['zh-CN']
-  p.active['5:zh-CN'] = 'zh_check5@v1'
-  p.confirmations['zh_check5@v1'] = { ref: 'zh_check5@v1' }
-  const makeDelivery = (file_ref: string) => {
-    p.assets[file_ref] = { kind: 'delivery', duration_ms: 30000, sha256: file_ref }
-    return put(p, director, 'delivery', { file_ref, language_confirmation_ref: 'zh_check5@v1' }, 'zh_check5@v1', 'zh-CN')
-  }
+  const makeDelivery = deliveryFixture(p)
   const first = makeDelivery('zh_file@v1')
   apply(p, director, 'submit', { ref: first.ref })
   assert.equal(p.notifications.at(-1).to, reviewer)
@@ -41,7 +37,9 @@ test('确认节点 4 要求对应剪辑预览及编导对采用候选的结论',
   const board = put(p, actor, 'storyboard', {
     shots: [{ shot_id: 'S04', dialogue: [] }],
     references: {}, keyframes: {}, production: { S04: {} },
-  }, null)
+  }, 'check2@v1')
+  p.active['2'] = 'check2@v1'
+  p.confirmations['check2@v1'] = {ref:'check2@v1',artifact_ref:'script@v1'}
   p.confirmations['check3@v1'] = { ref: 'check3@v1', artifact_ref: board.ref }
   p.active['3'] = 'check3@v1'
   const ref = 'S04_video@v1'
@@ -67,7 +65,9 @@ test('确认节点 4 要求对应剪辑预览及编导对采用候选的结论',
 
 test('接镜结论绑定相邻版本和切点，裁切后必须重新检查', () => {
   const p = createProject('接镜检查', 'op_lin'), actor = 'dir_zhou'
-  const board = put(p, actor, 'storyboard', { shots: ['S01','S02'].map(shot_id => ({ shot_id, dialogue: [] })), production: {}, join_checks: true }, null)
+  const board = put(p, actor, 'storyboard', { shots: ['S01','S02'].map(shot_id => ({ shot_id, dialogue: [] })), production: {}, join_checks: true }, 'check2@v1')
+  p.active['2'] = 'check2@v1'
+  p.confirmations['check2@v1'] = {ref:'check2@v1',artifact_ref:'script@v1'}
   p.confirmations['check3@v1'] = { ref:'check3@v1', artifact_ref:board.ref }
   p.active['3'] = 'check3@v1'
   for (const shot_id of ['S01','S02']) {
@@ -144,7 +144,7 @@ test('逐镜标注和返工保留其他选版，仅在镜间承接变化时要�
   assert.equal(approvedCut.shot_reviews.find(entry => entry.shot_id === 'S03').board_ref, board.ref)
   const visualEdit = edit(actionEdit, { framing: '手指近景', end_state: '行李箱横转后停下' })
   assert.equal(visualEdit.data.keyframes.S04, undefined)
-  assert.throws(() => approveBoard(visualEdit.ref), /S04 缺少关键帧/)
+  assert.doesNotThrow(() => apply(structuredClone(p), actor, 'decide', {step:3,ref:visualEdit.ref,decision:'approve'}))
   const reframed = apply(p, actor, 'artifact', { type: 'storyboard', data: {
     ...visualEdit.data, keyframes: { ...visualEdit.data.keyframes, S04: 'station@v1' },
   } })
@@ -196,7 +196,7 @@ test('结构化编排支持新增、删除、排序和修改，并只失效实�
   assert.equal(revision.data.keyframes.S06, undefined)
   assert.equal(revision.data.production.S05, undefined)
   assert.equal(revision.data.total_duration_ms, arranged.reduce((sum, shot) => sum + shot.duration_ms, 0))
-  assert.throws(() => apply(p, actor, 'decide', { step:3, ref:revision.ref, decision:'approve' }), /S06 缺少关键帧/)
+  assert.doesNotThrow(() => apply(structuredClone(p), actor, 'decide', { step:3, ref:revision.ref, decision:'approve' }))
 
   revision.data.keyframes.S06 = 'station@v1'
   revision.data.production.S06 = { location:'station@v1' }

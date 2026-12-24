@@ -63,8 +63,12 @@
           "anyOf": [
             {
               "enum": [
+                "AUTO",
+                "SOLO",
+                "ENSEMBLE",
                 "BL",
-                "GL"
+                "GL",
+                "BG"
               ]
             },
             {
@@ -162,6 +166,14 @@
     },
     "delivery_reviewer": {
       "const": "reviewer"
+    },
+    "review_material": {
+      "type": "object",
+      "properties": {
+        "review_stage": {"enum":["first","verify","final"]},
+        "revision_diff": {"type":"array","items":{"type":"object","required":["id","fields"]}},
+        "required_fixes": {"type":"array"}
+      }
     },
     "artifact_refs": {
       "type": "array",

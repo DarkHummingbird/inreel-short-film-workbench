@@ -1,0 +1,878 @@
+{
+  "sequences": {
+    "E01/personal": [
+      {
+        "stage": "director",
+        "request": "deabe397fac088047cfafdf1ea3a8f6d4595b55fa9ceffdd8d6eacb31cc44175",
+        "answer": "a37efed78511586181f3037cfe1c2720f0805792e699e48f6b54ae2661b2db6b"
+      },
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40"
+      },
+      {
+        "stage": "review:brief_preparation",
+        "request": "46084306fc80dedfac39b65a58490a06d56cdd9fd7958772a5ab3de1043d4d80",
+        "answer": "76b0b51cf310a0a4d4f32cee9f202a2b286ecadb5aaf81d4c32209ab305a2e45"
+      },
+      {
+        "stage": "creative",
+        "request": "12297cd96fac4683f41ea440fe453ad84fe6804f1d01a50ffe82207c12d91d23",
+        "answer": "e59b90fd295a68238def581799f6cd9ac68033d838f6853f7584b165c61ebfb6"
+      },
+      {
+        "stage": "review:creative",
+        "request": "f5aef3567cb670a6a022d276c8d4bebf10bb2b84a6aa57ce9861cc202fbd0fe8",
+        "answer": "6fb89070a37b6378efeaa6a823456e19452344b3cbe79a06aaeb03d7028ee2c8"
+      },
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40"
+      },
+      {
+        "stage": "review:brief_preparation",
+        "request": "fc3b74e695842ed50d291624105a1391db413419a4acd9a7c1bb67e73c7c3c3c",
+        "answer": "f3942de5fd3c20100a906378c17d39565daf211da4fe1d4363597e2ed29612a1"
+      },
+      {
+        "stage": "creative",
+        "request": "12297cd96fac4683f41ea440fe453ad84fe6804f1d01a50ffe82207c12d91d23",
+        "answer": "e59b90fd295a68238def581799f6cd9ac68033d838f6853f7584b165c61ebfb6"
+      },
+      {
+        "stage": "review:creative",
+        "request": "11ed55857d3f6af0a6b5f27b7686193523d4f2a78dd46d09f8a73a73340d416a",
+        "answer": "5d958db961b5aa4df7dd0938832ee8074e2e243e1c53999212fc194182e3f448"
+      }
+    ],
+    "E01/team": [
+      {
+        "stage": "director",
+        "request": "deabe397fac088047cfafdf1ea3a8f6d4595b55fa9ceffdd8d6eacb31cc44175",
+        "answer": "a37efed78511586181f3037cfe1c2720f0805792e699e48f6b54ae2661b2db6b"
+      },
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40"
+      },
+      {
+        "stage": "review:brief_preparation",
+        "request": "46084306fc80dedfac39b65a58490a06d56cdd9fd7958772a5ab3de1043d4d80",
+        "answer": "76b0b51cf310a0a4d4f32cee9f202a2b286ecadb5aaf81d4c32209ab305a2e45"
+      },
+      {
+        "stage": "creative",
+        "request": "12297cd96fac4683f41ea440fe453ad84fe6804f1d01a50ffe82207c12d91d23",
+        "answer": "e59b90fd295a68238def581799f6cd9ac68033d838f6853f7584b165c61ebfb6"
+      },
+      {
+        "stage": "review:creative",
+        "request": "f5aef3567cb670a6a022d276c8d4bebf10bb2b84a6aa57ce9861cc202fbd0fe8",
+        "answer": "6fb89070a37b6378efeaa6a823456e19452344b3cbe79a06aaeb03d7028ee2c8"
+      },
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40"
+      },
+      {
+        "stage": "review:brief_preparation",
+        "request": "fc3b74e695842ed50d291624105a1391db413419a4acd9a7c1bb67e73c7c3c3c",
+        "answer": "f3942de5fd3c20100a906378c17d39565daf211da4fe1d4363597e2ed29612a1"
+      },
+      {
+        "stage": "creative",
+        "request": "12297cd96fac4683f41ea440fe453ad84fe6804f1d01a50ffe82207c12d91d23",
+        "answer": "e59b90fd295a68238def581799f6cd9ac68033d838f6853f7584b165c61ebfb6"
+      },
+      {
+        "stage": "review:creative",
+        "request": "11ed55857d3f6af0a6b5f27b7686193523d4f2a78dd46d09f8a73a73340d416a",
+        "answer": "5d958db961b5aa4df7dd0938832ee8074e2e243e1c53999212fc194182e3f448"
+      }
+    ],
+    "E02/raw8": [
+      {
+        "stage": "portrait",
+        "request": "18b7b07664a2c7b638e59f123a06653cbfc9dd5ab4ab53820f6ea7da633af576",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "5be802701922ed0f5e1a50d4e5308b23c7841d633529e9aabc4391ac5b4bf19c",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/raw2399": [
+      {
+        "stage": "portrait",
+        "request": "883c9f9882397254e00b0d08f96f5f89a46af0b904b2f081c9b73c641fde073b",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "e612ec754cbb9e585540362e4ab5af9f87e5c7d66489a48c7e66c338a6fc3d8a",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/raw2400": [
+      {
+        "stage": "portrait",
+        "request": "da3d70188e32c38aaa72c887b09a2db4b1f00cd170401982990d9e6f6060293c",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "ce2d1bf41b2cd8c4fe5925d54155ccb34a8db7cbe16e5aae3bff1a24727a4495",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/raw2560": [
+      {
+        "stage": "portrait",
+        "request": "da3d70188e32c38aaa72c887b09a2db4b1f00cd170401982990d9e6f6060293c",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "ce2d1bf41b2cd8c4fe5925d54155ccb34a8db7cbe16e5aae3bff1a24727a4495",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/file8": [
+      {
+        "stage": "portrait",
+        "request": "18b7b07664a2c7b638e59f123a06653cbfc9dd5ab4ab53820f6ea7da633af576",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "5be802701922ed0f5e1a50d4e5308b23c7841d633529e9aabc4391ac5b4bf19c",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/file2399": [
+      {
+        "stage": "portrait",
+        "request": "883c9f9882397254e00b0d08f96f5f89a46af0b904b2f081c9b73c641fde073b",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "e612ec754cbb9e585540362e4ab5af9f87e5c7d66489a48c7e66c338a6fc3d8a",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/file2400": [
+      {
+        "stage": "portrait",
+        "request": "da3d70188e32c38aaa72c887b09a2db4b1f00cd170401982990d9e6f6060293c",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "ce2d1bf41b2cd8c4fe5925d54155ccb34a8db7cbe16e5aae3bff1a24727a4495",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E02/file2560": [
+      {
+        "stage": "portrait",
+        "request": "da3d70188e32c38aaa72c887b09a2db4b1f00cd170401982990d9e6f6060293c",
+        "answer": "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341"
+      },
+      {
+        "stage": "review",
+        "request": "ce2d1bf41b2cd8c4fe5925d54155ccb34a8db7cbe16e5aae3bff1a24727a4495",
+        "answer": "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968"
+      }
+    ],
+    "E03/duplicate": [
+      {
+        "stage": "creative",
+        "request": "6a14e2faf49c1e04a2000a560ce279121fdd5947d8d0e277f8fa1ff061ce209a",
+        "answer": "0a6ffbf1e34370467bfd7125fc31147e156030d64a71882879a461ae4f685262"
+      },
+      {
+        "stage": "creative",
+        "request": "3ad8e4dee3ffee64676cad388ec846108189b4d68770d345f81b0f935ce91930",
+        "answer": "0a6ffbf1e34370467bfd7125fc31147e156030d64a71882879a461ae4f685262"
+      },
+      {
+        "stage": "creative",
+        "request": "ec7f231e5bdc919234d2afb1251b10122ce090f8e189199f7ce622be8456b88e",
+        "answer": "0a6ffbf1e34370467bfd7125fc31147e156030d64a71882879a461ae4f685262"
+      },
+      {
+        "stage": "creative",
+        "request": "ec7f231e5bdc919234d2afb1251b10122ce090f8e189199f7ce622be8456b88e",
+        "answer": "0a6ffbf1e34370467bfd7125fc31147e156030d64a71882879a461ae4f685262"
+      }
+    ],
+    "E03/distinct": [
+      {
+        "stage": "creative",
+        "request": "6a14e2faf49c1e04a2000a560ce279121fdd5947d8d0e277f8fa1ff061ce209a",
+        "answer": "aef8083a0a636a21e73e3932f4b0156aff84952d6fb974c8aa6b6d1ec8f012f3"
+      },
+      {
+        "stage": "review:creative",
+        "request": "a3bec717c53f63e3178828750dcdb8ee1fe0ee74378d0a6c33b808bb0690088b",
+        "answer": "cb3a9b10784f12ea230d839d1643daddb246eeaa26920fc3f5665cbb710db89c"
+      }
+    ],
+    "E04/flashback": [],
+    "E04/repeat": [],
+    "E04/playback": [],
+    "E05/handoff": [],
+    "E06/layout_plan": [],
+    "E06/prop_plan": [],
+    "E06/location_reference": [],
+    "E06/keyframe": [],
+    "E06/visual_board": [],
+    "E06/video": [],
+    "E07/segments": [],
+    "E08/targets": [],
+    "E09/change": [
+      {
+        "stage": "director_arbitration_1_1",
+        "request": "4db57b9273723cf90c312956a997320daea868c027ab862e4fdc39922d71b57f",
+        "answer": "986c909f05bf5f9e99072be741a8b4e27aa8db240b4981f1a49ee319688432de"
+      },
+      {
+        "stage": "director_arbitration_1_1_format_retry",
+        "request": "9957b37577109d7afcbe0957d313ac880f4d4c5234536b60fbaad65300d3c043",
+        "answer": "986c909f05bf5f9e99072be741a8b4e27aa8db240b4981f1a49ee319688432de"
+      }
+    ],
+    "E09/evidence": [
+      {
+        "stage": "director_arbitration_1_1",
+        "request": "4db57b9273723cf90c312956a997320daea868c027ab862e4fdc39922d71b57f",
+        "answer": "89b03eeca24d638da3bf0a9129ba930a87493e7cf73aa5339cd8c42f32f85ab3"
+      },
+      {
+        "stage": "director_arbitration_1_1_format_retry",
+        "request": "d9f6a952258d7f89fe9ed870a632be427ca7cba8cc2efb7572a1651fe86b8803",
+        "answer": "89b03eeca24d638da3bf0a9129ba930a87493e7cf73aa5339cd8c42f32f85ab3"
+      }
+    ],
+    "E09/conflict": [],
+    "E10/label": [],
+    "E10/body": [],
+    "E11/open": [],
+    "E11/locked": [],
+    "E12/live": [],
+    "E12/offscreen": [],
+    "E12/playback": [],
+    "E12/voiceover": [],
+    "E13/identity": [],
+    "E14/inherit": [
+      {
+        "stage": "revision",
+        "request": "0dc9908d6506723203cea5f609e3ab5ead308679e82f406c3ad8a90c9ed31c36",
+        "answer": "6229952a722d516b6d0e91ba3df3a24653eb05a6f5b3e3d138a595da77fc1fe3"
+      },
+      {
+        "stage": "revision",
+        "request": "df032684c546aa43945baaadb68fc1589ee2ba14d4952a2cc63fc9cf8f429f7e",
+        "answer": "3abfaa740a22d21365a7137c86a1c1a71d2d4608b4cb6bb6067763b038f803c5"
+      }
+    ],
+    "E15/language": [],
+    "E16/dependency": [],
+    "E17/rules": [],
+    "E18/disconnect": [
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": null,
+        "fault": "disconnect"
+      }
+    ],
+    "E18/receipt": [
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40"
+      },
+      {
+        "stage": "review:brief_preparation",
+        "request": "46084306fc80dedfac39b65a58490a06d56cdd9fd7958772a5ab3de1043d4d80",
+        "answer": "76b0b51cf310a0a4d4f32cee9f202a2b286ecadb5aaf81d4c32209ab305a2e45"
+      }
+    ],
+    "E18/review": [
+      {
+        "stage": "producer",
+        "request": "6f992ee535dd7af81433e1beca59470eaad542b455d070e857457e47251c9a86",
+        "answer": "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40"
+      },
+      {
+        "stage": "review:brief_preparation",
+        "request": "46084306fc80dedfac39b65a58490a06d56cdd9fd7958772a5ab3de1043d4d80",
+        "answer": null,
+        "fault": "disconnect"
+      }
+    ],
+    "E18/task_id": [],
+    "E18/budget": [],
+    "E19/batch": [
+      {
+        "stage": "prompt",
+        "request": "2381888089872c86c2f18a4abe25534ddcec748f33fbb2248c5c6da5b41bbe53",
+        "answer": "f71213d00bd15f121f9b91a131b193f0abd9ee7aef9085677ba6ee8df70047c0"
+      },
+      {
+        "stage": "prompt",
+        "request": "5dbe954974b9e0be7407deb57b1869c83cc84fdc4e28c19ea6bb2671ecdee07a",
+        "answer": "3a7a95655977b5fab69023d3b0a2d9829015f6be3d2fa1029b733e1e1fe6fabe"
+      },
+      {
+        "stage": "prompt",
+        "request": "14cf0557b7cbeb6c2d0cb30c6a20eb60ca1f6b0e6d08d58fe538589c5891137f",
+        "answer": "9bbd364b8d6b6f796eaafb7e2f5a6ca7bfd3cb91fa7473a6b22dae5335976149"
+      },
+      {
+        "stage": "prompt",
+        "request": "06e123a4b45f4ef8891f5878eea6c1568029811d79e3a42145a6ae881c906ae8",
+        "answer": "87f39c7fca027b1f0b15636843040112e74f39da17e52c575214697f82fc6e11"
+      },
+      {
+        "stage": "prompt",
+        "request": "336a19931fb84a1335ff940e4237f597495ec25b3e1049d3386f1c51af0a3fd8",
+        "answer": "0fddc155383a9bc0eb5ca4e55066b05e9ce5a3ae64528244f20876c5b959caea"
+      }
+    ],
+    "E20/source": [],
+    "D01/prop": [],
+    "D01/props": [],
+    "D01/prop_views": []
+  },
+  "answers": {
+    "a37efed78511586181f3037cfe1c2720f0805792e699e48f6b54ae2661b2db6b": {
+      "status": "ok",
+      "result": {
+        "stage": 1,
+        "next_actor": "operations",
+        "deliverable": "brief@v1",
+        "required_refs": [
+          "brief@v1"
+        ],
+        "actions": [
+          "从已确认剧本拆镜",
+          "保留小林未回头的结尾",
+          "逐镜检查人物、行李与站位"
+        ],
+        "human_decision": "编导通过“确认节点 3：分镜脚本与镜头清单”后进入视频生成。",
+        "target_language": null,
+        "dispatch": [
+          "producer",
+          "creative"
+        ]
+      },
+      "issues": []
+    },
+    "168d2eddf3da3c1c85dfbe3d43693cfd180aed9edc5af0d93a05cfc9abc7db40": {
+      "status": "ok",
+      "result": {
+        "normalized_brief": {
+          "goal": "original_validation",
+          "theme": "BG",
+          "premise": "《末班车之后》阿哲和小林在车站分别。",
+          "audience": "泰国短剧观众；同时验证中文、英文和泰文版本",
+          "hook": "前三秒看出有人要走、有人舍不得",
+          "ending_constraint": "停在小林听见挽留，保留是否回头的悬念",
+          "must_keep": [],
+          "target_duration_ms": 36000,
+          "aspect_ratio": "9:16",
+          "target_languages": [
+            "zh-CN",
+            "en",
+            "th"
+          ]
+        },
+        "facts": [],
+        "missing_fields": [],
+        "proposed_characters": [
+          {
+            "character_id": "azhe",
+            "name": "阿哲",
+            "description": "成年男性，深蓝外套，空手",
+            "goal": "让小林再等一次"
+          },
+          {
+            "character_id": "xiaolin",
+            "name": "小林",
+            "description": "成年男性，浅灰外套，拖黑色行李箱",
+            "goal": "离开车站，不轻易回头"
+          }
+        ]
+      },
+      "issues": []
+    },
+    "76b0b51cf310a0a4d4f32cee9f202a2b286ecadb5aaf81d4c32209ab305a2e45": {
+      "status": "ok",
+      "result": {
+        "target_key": "producer:$uuid1",
+        "coverage": {
+          "production": "checked",
+          "compliance": "checked"
+        }
+      },
+      "issues": [],
+      "missing": []
+    },
+    "e59b90fd295a68238def581799f6cd9ac68033d838f6853f7584b165c61ebfb6": {
+      "status": "ok",
+      "result": {
+        "concepts": [
+          {
+            "concept_key": "C01",
+            "title": "车站挽留",
+            "hook": "行李箱加速滚向出口，小林始终没有回头",
+            "character_goals": [
+              {
+                "character_id": "azhe",
+                "goal": "让小林再等一次"
+              },
+              {
+                "character_id": "xiaolin",
+                "goal": "离开车站，不轻易回头"
+              }
+            ],
+            "conflict": "小林赶着离开，阿哲只剩几秒说话",
+            "turn": "阿哲承认来晚并请求再等一次",
+            "ending": "停在小林听见挽留，保留是否回头的悬念",
+            "visual_motif": "出口灯牌与停下的轮子",
+            "production_complexity": "low",
+            "preserved_facts": [
+              "两位成年主角是分手三个月的前任",
+              "小林拖着行李离开",
+              "两人没有当场和好"
+            ],
+            "new_elements": [
+              "车站出口挽留场景为宣推新增"
+            ]
+          },
+          {
+            "concept_key": "C02",
+            "title": "旧车票",
+            "hook": "小林从车票夹抽出写着两人名字的旧票",
+            "character_goals": [
+              {
+                "character_id": "azhe",
+                "goal": "让小林再等一次"
+              },
+              {
+                "character_id": "xiaolin",
+                "goal": "离开车站，不轻易回头"
+              }
+            ],
+            "conflict": "小林要丢掉旧票，阿哲想拿回来",
+            "turn": "小林不丢票，却仍往出口走",
+            "ending": "停在小林听见挽留，保留是否回头的悬念",
+            "visual_motif": "旧票背面的名字",
+            "production_complexity": "medium",
+            "preserved_facts": [
+              "两位成年主角是分手三个月的前任",
+              "小林拖着行李离开",
+              "两人没有当场和好"
+            ],
+            "new_elements": [
+              "车站出口挽留场景为宣推新增"
+            ]
+          }
+        ]
+      },
+      "issues": []
+    },
+    "6fb89070a37b6378efeaa6a823456e19452344b3cbe79a06aaeb03d7028ee2c8": {
+      "status": "ok",
+      "result": {
+        "target_key": "creative:$uuid2",
+        "coverage": {
+          "production": "checked",
+          "compliance": "checked"
+        }
+      },
+      "issues": [],
+      "missing": []
+    },
+    "f3942de5fd3c20100a906378c17d39565daf211da4fe1d4363597e2ed29612a1": {
+      "status": "ok",
+      "result": {
+        "target_key": "producer:$uuid3",
+        "coverage": {
+          "production": "checked",
+          "compliance": "checked"
+        }
+      },
+      "issues": [],
+      "missing": []
+    },
+    "5d958db961b5aa4df7dd0938832ee8074e2e243e1c53999212fc194182e3f448": {
+      "status": "ok",
+      "result": {
+        "target_key": "creative:$uuid4",
+        "coverage": {
+          "production": "checked",
+          "compliance": "checked"
+        }
+      },
+      "issues": [],
+      "missing": []
+    },
+    "85945219039fbd3d87609fa9a3e2c0b360a8b7f4dd8943aa3e2cd31df146a341": {
+      "status": "ok",
+      "result": {
+        "mode": "character",
+        "image_prompt": "真人风格的小林，成年男性，短发，浅灰外套、深色长裤与黑鞋。一张横版 16:9 单角色三栏定妆板。左栏从颈部到鞋底展示正面身体，不露出头和脸；中栏仅展示同一角色清晰的正脸头部特写，完整保留发际线、下巴与耳朵；右栏从头顶到鞋底展示完整背面，背对镜头，不回头。全板只有中栏出现可辨认的脸。正背面自然站立，服装、配饰、鞋、发型和体型统一；三栏共用纯色中性背景、均匀柔光。没有剧情场景、家具、手持道具、额外人物、文字和水印。",
+        "avoid": [
+          "改变服装颜色",
+          "加入其他人物",
+          "在左栏重复露出脸部",
+          "加入车站或行李箱"
+        ],
+        "reference_map": [],
+        "composition": "横版三栏，从左至右为正面身体、正脸头部、完整背面。",
+        "continuity_checks": [
+          "浅灰外套是小林的视觉辨识点"
+        ]
+      },
+      "issues": []
+    },
+    "8f4a5d42b6a05158c83d5ed13efed8ef80f3e061dd5e3aa8c6232c69233d4968": {
+      "status": "ok",
+      "result": {
+        "target_key": "reference::azhe:::::",
+        "coverage": {
+          "production": "checked",
+          "compliance": "checked"
+        }
+      },
+      "issues": [],
+      "missing": []
+    },
+    "0a6ffbf1e34370467bfd7125fc31147e156030d64a71882879a461ae4f685262": {
+      "status": "ok",
+      "result": {
+        "concepts": [
+          {
+            "concept_key": "C01",
+            "title": "车站挽留",
+            "hook": "行李箱加速滚向出口，小林始终没有回头",
+            "character_goals": [
+              {
+                "character_id": "azhe",
+                "goal": "让小林再等一次"
+              },
+              {
+                "character_id": "xiaolin",
+                "goal": "离开车站，不轻易回头"
+              }
+            ],
+            "conflict": "小林赶着离开，阿哲只剩几秒说话",
+            "turn": "阿哲承认来晚并请求再等一次",
+            "ending": "停在小林听见挽留，保留是否回头的悬念",
+            "visual_motif": "出口灯牌与停下的轮子",
+            "production_complexity": "low",
+            "preserved_facts": [
+              "两位成年主角是分手三个月的前任",
+              "小林拖着行李离开",
+              "两人没有当场和好"
+            ],
+            "new_elements": [
+              "车站出口挽留场景为宣推新增"
+            ],
+            "strategy": {
+              "angle": "车站",
+              "viewer_expectation": "分别",
+              "reveal_order": "先人物后车站",
+              "emotional_turn": "迟疑",
+              "next_question": "是否回头"
+            },
+            "alternate_hook": "阿哲走向车站"
+          },
+          {
+            "concept_key": "C02",
+            "title": "旧车票",
+            "hook": "行李箱加速滚向出口，小林始终没有回头。",
+            "character_goals": [
+              {
+                "character_id": "azhe",
+                "goal": "让小林再等一次"
+              },
+              {
+                "character_id": "xiaolin",
+                "goal": "离开车站，不轻易回头"
+              }
+            ],
+            "conflict": "小林赶着离开，阿哲只剩几秒说话。",
+            "turn": "阿哲承认来晚并请求再等一次。",
+            "ending": "停在小林听见挽留，保留是否回头的悬念。",
+            "visual_motif": "旧票背面的名字",
+            "production_complexity": "medium",
+            "preserved_facts": [
+              "两位成年主角是分手三个月的前任",
+              "小林拖着行李离开",
+              "两人没有当场和好"
+            ],
+            "new_elements": [
+              "车站出口挽留场景为宣推新增"
+            ],
+            "strategy": {
+              "angle": "分别",
+              "viewer_expectation": "分别",
+              "reveal_order": "先车站后人物",
+              "emotional_turn": "迟疑",
+              "next_question": "是否回头"
+            },
+            "alternate_hook": "小林站在车站"
+          }
+        ]
+      },
+      "issues": []
+    },
+    "aef8083a0a636a21e73e3932f4b0156aff84952d6fb974c8aa6b6d1ec8f012f3": {
+      "status": "ok",
+      "result": {
+        "concepts": [
+          {
+            "concept_key": "C01",
+            "title": "车站挽留",
+            "hook": "行李箱加速滚向出口，小林始终没有回头",
+            "character_goals": [
+              {
+                "character_id": "azhe",
+                "goal": "让小林再等一次"
+              },
+              {
+                "character_id": "xiaolin",
+                "goal": "离开车站，不轻易回头"
+              }
+            ],
+            "conflict": "小林赶着离开，阿哲只剩几秒说话",
+            "turn": "阿哲承认来晚并请求再等一次",
+            "ending": "停在小林听见挽留，保留是否回头的悬念",
+            "visual_motif": "出口灯牌与停下的轮子",
+            "production_complexity": "low",
+            "preserved_facts": [
+              "两位成年主角是分手三个月的前任",
+              "小林拖着行李离开",
+              "两人没有当场和好"
+            ],
+            "new_elements": [
+              "车站出口挽留场景为宣推新增"
+            ],
+            "strategy": {
+              "angle": "车站",
+              "viewer_expectation": "分别",
+              "reveal_order": "先人物后车站",
+              "emotional_turn": "迟疑",
+              "next_question": "是否回头"
+            },
+            "alternate_hook": "阿哲走向车站"
+          },
+          {
+            "concept_key": "C02",
+            "title": "旧车票",
+            "hook": "小林从车票夹抽出写着两人名字的旧票",
+            "character_goals": [
+              {
+                "character_id": "azhe",
+                "goal": "让小林再等一次"
+              },
+              {
+                "character_id": "xiaolin",
+                "goal": "离开车站，不轻易回头"
+              }
+            ],
+            "conflict": "小林要丢掉旧票，阿哲想拿回来",
+            "turn": "小林不丢票，却仍往出口走",
+            "ending": "停在小林听见挽留，保留是否回头的悬念",
+            "visual_motif": "旧票背面的名字",
+            "production_complexity": "medium",
+            "preserved_facts": [
+              "两位成年主角是分手三个月的前任",
+              "小林拖着行李离开",
+              "两人没有当场和好"
+            ],
+            "new_elements": [
+              "车站出口挽留场景为宣推新增"
+            ],
+            "strategy": {
+              "angle": "分别",
+              "viewer_expectation": "分别",
+              "reveal_order": "先车站后人物",
+              "emotional_turn": "迟疑",
+              "next_question": "是否回头"
+            },
+            "alternate_hook": "小林站在车站"
+          }
+        ]
+      },
+      "issues": []
+    },
+    "cb3a9b10784f12ea230d839d1643daddb246eeaa26920fc3f5665cbb710db89c": {
+      "status": "ok",
+      "result": {
+        "target_key": "creative:$uuid1",
+        "coverage": {
+          "production": "checked",
+          "compliance": "checked"
+        },
+        "fact_checks": [
+          {
+            "target_id": "E3",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E5",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E7",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E8",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E9",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E10",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E22",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E25",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E27",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E29",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E30",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E31",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E32",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          },
+          {
+            "target_id": "E44",
+            "source_id": "E47P1",
+            "verdict": "consistent",
+            "finding": "原作人物一致"
+          }
+        ]
+      },
+      "issues": [],
+      "missing": []
+    },
+    "986c909f05bf5f9e99072be741a8b4e27aa8db240b4981f1a49ee319688432de": {
+      "decisions": [
+        {
+          "id": "R1",
+          "reason": "方向不清",
+          "decision": "accept",
+          "evidence_ids": [
+            "E1",
+            "E2"
+          ]
+        }
+      ]
+    },
+    "89b03eeca24d638da3bf0a9129ba930a87493e7cf73aa5339cd8c42f32f85ab3": {
+      "decisions": [
+        {
+          "id": "R1",
+          "reason": "方向不清",
+          "decision": "dismiss",
+          "evidence_ids": []
+        }
+      ]
+    },
+    "6229952a722d516b6d0e91ba3df3a24653eb05a6f5b3e3d138a595da77fc1fe3": {
+      "value": "迈出一步。",
+      "note": "试改",
+      "requirement": {
+        "key": "pace",
+        "value": "快"
+      }
+    },
+    "3abfaa740a22d21365a7137c86a1c1a71d2d4608b4cb6bb6067763b038f803c5": {
+      "value": "迈出两步。",
+      "note": "试改",
+      "requirement": {
+        "key": "pace",
+        "value": "快"
+      }
+    },
+    "f71213d00bd15f121f9b91a131b193f0abd9ee7aef9085677ba6ee8df70047c0": {
+      "id": "call-5",
+      "tokens": 10
+    },
+    "3a7a95655977b5fab69023d3b0a2d9829015f6be3d2fa1029b733e1e1fe6fabe": {
+      "id": "call-6",
+      "tokens": 10
+    },
+    "9bbd364b8d6b6f796eaafb7e2f5a6ca7bfd3cb91fa7473a6b22dae5335976149": {
+      "id": "call-7",
+      "tokens": 10
+    },
+    "87f39c7fca027b1f0b15636843040112e74f39da17e52c575214697f82fc6e11": {
+      "id": "call-8",
+      "tokens": 10
+    },
+    "0fddc155383a9bc0eb5ca4e55066b05e9ce5a3ae64528244f20876c5b959caea": {
+      "id": "call-9",
+      "tokens": 10
+    }
+  }
+}

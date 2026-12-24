@@ -28,7 +28,9 @@ test('两镜双语交付固定看片清单，逐镜保留原声并撤回受影�
     { shot_id:'S01', order:1, dialogue:[{ line_id:'L01', speaker_id:'C01', text:'进来吧。' }] },
     { shot_id:'S02', order:2, dialogue:[{ line_id:'L02', speaker_id:'C02', text:'好。' }] },
   ]
-  const board = put(project, director, 'storyboard', { shots, references:{}, keyframes:{}, production:{} }, null)
+  const board = put(project, director, 'storyboard', { shots, references:{}, keyframes:{}, production:{} }, 'check2@v1')
+  project.active['2'] = 'check2@v1'
+  project.confirmations['check2@v1'] = {ref:'check2@v1',artifact_ref:'script@v1'}
   project.confirmations['check3@v1'] = { ref:'check3@v1', step:3, artifact_ref:board.ref }
   project.active['3'] = 'check3@v1'
 

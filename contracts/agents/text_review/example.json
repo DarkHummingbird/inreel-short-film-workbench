@@ -1,0 +1,34 @@
+{
+  "output": {
+    "status": "ok",
+    "result": {
+      "target_key": "script@v1",
+      "coverage": {
+        "production": "checked",
+        "compliance": "missing"
+      }
+    },
+    "issues": [],
+    "missing": []
+  },
+  "input": {
+    "project_id": "p-example",
+    "review_type": "script",
+    "language": null,
+    "documents": {
+      "target": {
+        "beats": [
+          {
+            "action": "乔宁把无标识纸袋放在柜台上。"
+          }
+        ]
+      }
+    },
+    "contract": {
+      "agent": "writer",
+      "state": "checked"
+    },
+    "rules": [],
+    "target_key": "script@v1"
+  }
+}

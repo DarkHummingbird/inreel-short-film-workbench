@@ -99,6 +99,7 @@
                   "type": "string",
                   "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
                 },
+                "audio_source": { "enum": ["live", "playback", "voiceover", "offscreen"] },
                 "speaker_id": {
                   "type": "string",
                   "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"

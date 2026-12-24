@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "review_type": {
+      "enum": [
+        "brief_preparation",
+        "creative",
+        "script",
+        "storyboard",
+        "character_prompt",
+        "scene_prompt",
+        "blocking_prompt",
+        "prop_plan",
+        "prop_prompt",
+        "keyframe_prompt", "visual_board_prompt",
+        "repaint_prompt",
+        "video_prompt"
+      ]
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "documents": {
+      "type": "object",
+      "required": [
+        "target"
+      ],
+      "additionalProperties": true
+    },
+    "contract": {
+      "type": "object"
+    },
+    "rules": {
+      "type": "array"
+    },
+    "target_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "project_id",
+    "review_type",
+    "language",
+    "documents",
+    "contract",
+    "rules",
+    "target_key"
+  ],
+  "additionalProperties": false
+}

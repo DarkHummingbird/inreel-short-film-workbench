@@ -43,6 +43,13 @@ test('局部重绘断线后查询原任务，重启恢复回执并去重逻辑�
   const releaseRetry = Promise.withResolvers<void>()
   const transport = (async (url: string | URL, init?: RequestInit) => {
     const { pathname } = new URL(url)
+    if (pathname.endsWith('/chat/completions')) {
+      const input = JSON.parse(JSON.parse(String(init?.body)).messages[1].content)
+      assert.equal(input.review_type,'repaint_prompt')
+      const report = { status:'ok', result:{ target_key:input.target_key,
+        coverage:{ production:'checked', compliance:'checked' } }, issues:[], missing:[] }
+      return Response.json({ choices:[{ message:{ content:JSON.stringify(report) } }] })
+    }
     if (pathname.endsWith('/image-generation/generation')) {
       assert.equal(init?.method, 'POST')
       assert.equal(JSON.parse(String(init.body)).input.messages[0].content.filter(item => item.image).length, 1)

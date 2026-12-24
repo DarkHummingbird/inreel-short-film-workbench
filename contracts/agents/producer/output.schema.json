@@ -15,6 +15,7 @@
         {
           "type": "object",
           "properties": {
+            "promotion_analysis": {"type": "object", "properties": {"core_promise": {"type": "string", "minLength": 1, "pattern": "\\S"}, "difference": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_path": {"type": "string", "minLength": 1, "pattern": "\\S"}, "watch_reason": {"type": "string", "minLength": 1, "pattern": "\\S"}, "withhold": {"type": "string", "minLength": 1, "pattern": "\\S"}, "highlights": {"type": "array", "minItems": 1, "items": {"type": "object", "properties": {"quote": {"type": "string", "minLength": 1, "pattern": "\\S"}, "purpose": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["quote", "purpose"], "additionalProperties": false}}}, "required": ["core_promise", "difference", "audience", "emotional_path", "watch_reason", "withhold", "highlights"], "additionalProperties": false},
             "normalized_brief": {
               "type": "object",
               "properties": {
@@ -28,8 +29,12 @@
                   "anyOf": [
                     {
                       "enum": [
+                        "AUTO",
+                        "SOLO",
+                        "ENSEMBLE",
                         "BL",
-                        "GL"
+                        "GL",
+                        "BG"
                       ]
                     },
                     {
@@ -195,8 +200,7 @@
                 ],
                 "additionalProperties": false
               },
-              "minItems": 0,
-              "maxItems": 2
+              "minItems": 1
             }
           },
           "required": [

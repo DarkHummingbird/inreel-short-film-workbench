@@ -28,6 +28,8 @@
                     "type": "string",
                     "minLength": 1
                   },
+                  "strategy": {"type": "object", "properties": {"angle": {"type": "string", "minLength": 1, "pattern": "\\S"}, "viewer_expectation": {"type": "string", "minLength": 1, "pattern": "\\S"}, "reveal_order": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_turn": {"type": "string", "minLength": 1, "pattern": "\\S"}, "next_question": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["angle", "viewer_expectation", "reveal_order", "emotional_turn", "next_question"], "additionalProperties": false},
+"alternate_hook": { "type": "string", "minLength": 1 },
                   "hook": {
                     "type": "string",
                     "minLength": 1
@@ -52,8 +54,7 @@
                       ],
                       "additionalProperties": false
                     },
-                    "minItems": 2,
-                    "maxItems": 2
+                    "minItems": 1
                   },
                   "conflict": {
                     "type": "string",

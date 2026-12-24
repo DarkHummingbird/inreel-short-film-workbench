@@ -9,3 +9,18 @@ HANDOFF.md
 InReel\ V2\ 开发方案.md
 contracts/skill-sources/**/skill.zip
 .DS_Store
+
+# Local workspaces and generated files
+*.sqlite
+*.sqlite-*
+*.db
+*.log
+*.pem
+*.key
+*.bak
+*.tmp
+__pycache__/
+.venv/
+coverage/
+人工检查手册/
+作品展示材料/

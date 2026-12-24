@@ -1,6 +1,9 @@
+import {castProblems} from './promotion-contract.ts'
+import {filmingTerm} from './writer-repair.ts'
+import { shotCount, boardCutIssues, dialogueWindows, timeline } from './shot-timeline.ts'
 import { readFileSync } from 'node:fs'
 import Ajv from 'ajv/dist/2020.js'
-import { array, canonical, check, clean, hash, integer } from './common.ts'
+import { Problem, array, canonical, check, clean, hash, integer } from './common.ts'
 import { layoutClearanceProblems } from './scene-layout.ts'
 
 const read = (path: string) => readFileSync(new URL('../contracts/' + path, import.meta.url), 'utf8')
@@ -22,7 +25,9 @@ export function schema(name: string, direction: 'input' | 'output', data: any) {
   if (!validate(data)) {
     const error = validate.errors[0]
     const path = [direction + error.instancePath, error.params.missingProperty, error.params.additionalProperty].filter(Boolean).join('/')
-    check(false, 'Schema 校验失败 · ' + error.message, path)
+    const failures=validate.errors.filter(e=>e.keyword!=='anyOf'&&!(e.params.type==='null'&&data?.result))
+    const details=failures.map(e=>[direction+e.instancePath,e.params.missingProperty,e.params.additionalProperty].filter(Boolean).join('/')+' '+e.message)
+    check(false, 'Schema 校验失败 · ' + ([...new Set(details)].join('。').slice(0,2400)||error.message), path)
   }
 }
 const same = (a: any, b: any) => canonical(a) === canonical(b)
@@ -32,35 +37,125 @@ function unique(items: any[], key: string) {
 function interval(value: any, duration: number, field: string) {
   check(integer(value.start_ms) && integer(value.end_ms) && value.start_ms < value.end_ms && value.end_ms <= duration, '证据区间超出素材', field)
 }
-export function validateScript(script: any, characters: any[] = script.characters) {
+export function validateScript(script: any, characters: any[] = script.characters, targetMs?: number) {
   unique(script.characters, 'character_id')
   unique(script.beats, 'beat_id')
   unique(script.beats.flatMap((beat: any) => beat.dialogue), 'line_id')
   const ids = new Set(characters.map(c => c.character_id))
-  check(script.characters.length >= 2 && script.characters.every((c: any) => ids.has(c.character_id)), '剧本需要两位有效主角', 'characters')
+  check(script.characters.length >= 1 && script.characters.every((c: any) => ids.has(c.character_id)), '剧本至少需要一个有效角色', 'characters')
   const cast = new Set(script.characters.map((c: any) => c.character_id))
-  const shotLanguage = /(镜头|景别|机位|运镜|特写|中景|近景|全景|俯拍|仰拍|推镜|拉镜|摇镜|切镜)/
+  if (script.beats.some(b=>b.budget_ms!=null || b.audience_arc)) for (const b of script.beats) {
+    check((b.budget_ms==null || integer(b.budget_ms,1)) && clean(b.sound) && clean(b.reveal) && clean(b.source_event),
+      '宣推段落需要声音、信息变化和原作依据，选填的估时须为正整数毫秒', b.beat_id)
+  }
   for (const beat of script.beats) {
-    check(!shotLanguage.test(String(beat.scene ?? '') + ' ' + String(beat.action ?? '')), '剧情剧本不要写景别、机位、运镜或镜头时长，请在确认后转换为分镜脚本', beat.beat_id)
+    const term = filmingTerm.exec([beat.scene,beat.action].join(' '))?.[0]
+    check(!term, '剧情剧本不要写景别、机位、运镜或镜头时长。请把「' + term + '」改成可见动作，拍法留给分镜', beat.beat_id)
     for (const line of beat.dialogue) check(cast.has(line.speaker_id) && clean(line.text), '对白缺少有效说话人或文本', beat.beat_id + '/' + line.line_id)
   }
 }
-export function validateStoryboard(story: any, script: any) {
-  unique(story.shots, 'shot_id')
-  unique(story.shots.flatMap((shot: any) => shot.dialogue), 'line_id')
-  const characters = new Set(script.characters.map((c: any) => c.character_id))
-  const beats = new Map(script.beats.map((beat: any) => [beat.beat_id, beat]))
-  let duration = 0
-  for (const [i, shot] of story.shots.entries()) {
-    check(/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(shot.shot_id) && shot.order === i + 1 && integer(shot.duration_ms, 1), '镜头顺序、编号或时长无效', 'shots/' + i)
-    check(/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(shot.scene_group_id), '每个镜头都必须指定稳定的场景组', shot.shot_id + '/scene_group_id')
-    check(shot.beat_ids.every((key: string) => beats.has(key)) && shot.character_ids.every((key: string) => characters.has(key)), '镜头引用了未知节拍或角色', shot.shot_id)
-    const lines = shot.beat_ids.flatMap((key: string) => (beats.get(key) as any).dialogue)
-    for (const line of shot.dialogue) check(lines.some((source: any) => same(source, line)), '对白需引用当前已确认剧本', shot.shot_id + '/' + line.line_id)
-    duration += shot.duration_ms
+// Keep generated boards, manual editing and submission on the same ID contract.
+const shotPattern=contracts.storyboard.outputSchema.properties.result.anyOf[0].properties.shots.items.properties.shot_id.pattern
+export const shotIdPattern=new RegExp(shotPattern)
+export function storyboardIssues(story:any,script:any,limit:number|null=null,grouped=false,segmentSeconds?:number) {
+  const problems:{field:string,actual:any,expected:string}[]=[]
+  const add=(field:string,actual:any,expected:string)=>{
+    problems.push({field,actual:actual===undefined?null:typeof actual==='string'?actual.slice(0,300):actual,expected})
   }
-  check(story.total_duration_ms === duration, '分镜合计时长与镜头时长不一致', 'total_duration_ms')
-  check(story.shots.flatMap((shot: any) => shot.dialogue).length === script.beats.flatMap((beat: any) => beat.dialogue).length, '分镜遗漏已确认对白', 'shots')
+  const shots=Array.isArray(story?.shots)?story.shots:[]
+  if(!shots.length) {add('shots',null,'需要非空镜头数组');return problems}
+  if(limit!=null && shots.length>limit) add('shots',shots.length,'超过 Brief 的镜头数上限 '+limit+' 镜')
+  const seen=new Set(),covered=new Set(),spoken=new Set()
+  const cast=new Set(script.characters.map(c=>c.character_id))
+  const beats=new Map<string,any>(script.beats.map(b=>[b.beat_id,b]))
+  let duration=0,count=0
+  for(const [i,shot] of shots.entries()) {
+    const path='shots/'+i+'/'
+    if(!shot || typeof shot!=='object'){add('shots/'+i,shot,'需要镜头对象');continue}
+    const {shot_id:id,order,duration_ms:ms,scene_group_id:scene}=shot
+    if(typeof id!=='string'||!shotIdPattern.test(id)) add(path+'shot_id',id,'英文字母开头，共 1–96 位，仅限英文字母、数字、下划线及连字符')
+    else if(seen.has(id)) add(path+'shot_id',id,'镜头编号必须唯一')
+    seen.add(id)
+    if(order!==i+1) add(path+'order',order,'按数组顺序填整数 '+(i+1))
+    if(!integer(ms,1)) add(path+'duration_ms',ms,'时长为正整数毫秒')
+    else duration+=ms
+    if(typeof scene!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,95}$/.test(scene))
+      add(path+'scene_group_id',scene,'每个镜头都必须指定稳定的场景组')
+    const ids=Array.isArray(shot.beat_ids)?shot.beat_ids:[]
+    const actors=Array.isArray(shot.character_ids)?shot.character_ids:[]
+    if(!ids.length || ids.some(key=>!beats.has(key))) add(path+'beat_ids',shot.beat_ids,'有效段号 '+[...beats.keys()].join('、'))
+    ids.forEach(id=>covered.add(id))
+    if(!Array.isArray(shot.character_ids)||new Set(actors).size!==actors.length||actors.some(key=>!cast.has(key))) add(path+'character_ids',shot.character_ids,'有效角色 '+[...cast].join('、'))
+    const lines=ids.flatMap(key=>beats.get(key)?.dialogue??[])
+    const dialogue=Array.isArray(shot.dialogue)?shot.dialogue:[]
+    if(grouped){
+      const order=dialogue.map(l=>lines.findIndex(s=>s.line_id===l?.line_id))
+      if(order.some((n,j)=>j>0&&n>=0&&n<order[j-1]))
+        add(path+'action',dialogue.map(l=>l?.line_id),'按制作版台词顺序安排各句起声 '+lines.map(l=>l.line_id).join('、'))
+    }
+    for(const [n,line] of dialogue.entries()){
+      if(!line || spoken.has(line.line_id)||!lines.some(source=>same(source,line)))
+        add(path+'dialogue/'+n,line?.line_id,'对白不得重复，逐字引用本组对应剧本段落中的对白')
+      if(line) spoken.add(line.line_id)
+    }
+    let labels:string[]=[]
+    try { labels=timeline(shot.action,ms,path+'action',grouped) }
+    catch(e) {
+      if(!(e instanceof Problem)) throw e
+      add(path+'action',shot.action,e.message)
+    }
+    count+=shotCount(shot.action,labels)
+    if(grouped){
+      // Dialogue arrays are protected during a rewrite. A preserved array alone
+      // cannot prove the actual timeline still supplies the start cue.
+      const tokens=String(shot.action).split(/[^A-Za-z0-9_-]+/)
+      const missing=dialogue.filter(l=>l?.line_id&&!tokens.includes(l.line_id)&&!(l.text&&String(shot.action).includes(l.text)))
+      if(missing.length)add(path+'action',missing.map(l=>l.line_id),'在时间轴标出已确认台词 '+missing.map(l=>l.line_id).join('、')+' 的起声位置，保留原说话人和原句')
+      if(labels.length&&dialogue.every(Boolean)){
+        const starts=dialogueWindows(shot).filter(Boolean)
+        for(let j=1;j<starts.length;j++)if(starts[j].start<starts[j-1].start)
+          add(path+'action',starts[j].line_id,'按制作版顺序起声，'+starts[j].line_id+' 不能早于 '+starts[j-1].line_id+'，尾音可以跨切')
+      }
+      for(const message of boardCutIssues([shot])) {
+        const key=message.includes('start_state')?'start_state':'action'
+        add(path+key,shot[key],message)
+      }
+      const question=dialogue.at(-1)
+      if(i===shots.length-1 && labels.length && question && /[？?]/.test(question.text) &&
+          script.beats.at(-1)?.dialogue?.at(-1)?.line_id===question.line_id &&
+          dialogue.every(Boolean) && !dialogueWindows(shot).at(-1))
+        add(path+'action',shot.action,'请标出末问编号 '+question.line_id+' 的起声时间段，留出说完的时间')
+    }
+  }
+  if(limit!=null && count>limit) add('shots',count,'包含组内切镜，超过镜头数上限 '+limit+' 镜')
+  if(script.beats.some(b=>b.budget_ms!=null || b.audience_arc || b.source_event)){
+    const missing=script.beats.filter(b=>!covered.has(b.beat_id))
+    if(missing.length) add('shots',missing.map(b=>b.beat_id),'补齐所列遗漏的宣推段落')
+  }
+  if(story.total_duration_ms!==duration) add('total_duration_ms',story.total_duration_ms,'应等于各组实际之和 '+duration+' ms')
+  const scriptLines=script.beats.flatMap(b=>b.dialogue)
+  const missingLines=scriptLines.filter(l=>!spoken.has(l.line_id))
+  if(grouped && !missingLines.length && [...spoken].some((id,i)=>id!==scriptLines[i]?.line_id))
+    add('shots',[...spoken],'各组按已确认的对白顺序起声 '+scriptLines.map(l=>l.line_id).join('、'))
+  if(missingLines.length) add('shots',missingLines.map(l=>l.line_id),'补齐所列遗漏的已确认对白')
+  return problems
+}
+export function validateStoryboard(story:any,script:any,maxShotCount:number|null=null) {
+  const problems=storyboardIssues(story,script,maxShotCount)
+  check(!problems.length,problems.map(p=>p.field+' '+p.expected+'（收到 '+JSON.stringify(p.actual)+'）').join('；'),problems[0]?.field)
+}
+export function boardFeedback(candidate:any,input:any,grouped:boolean) {
+  const problems=storyboardIssues(candidate?.result??{},input.approved_script,input.max_shot_count,grouped,input.segment_seconds)
+  const validate=contracts.storyboard.output
+  if(!validate(candidate)) for(const error of validate.errors) {
+    if(error.keyword==='anyOf'||(error.instancePath==='/result' && error.params.type==='null')) continue
+    const path=[error.instancePath,error.params.missingProperty,error.params.additionalProperty].filter(Boolean).join('/')
+    const field=path.replace(/^\/result\//,'')
+    if(problems.some(p=>p.field===field)) continue
+    const value=path.split('/').slice(1).reduce((v,k)=>v?.[k],candidate)
+    problems.push({field,actual:typeof value==='object'?JSON.stringify(value).slice(0,250):value??null,expected:error.message})
+  }
+  return problems
 }
 export function manifest(input: any) {
   return {
@@ -82,6 +177,8 @@ export function validateAgent(name: string, input: any, output: any, project?: a
   if (output.status !== 'ok') return
   const result = output.result
   if (name === 'producer') {
+    const theme = input.project_settings.theme
+    check(theme == null || result.normalized_brief.theme === theme, '制片摘要须保留运营选择的人物结构', 'normalized_brief/theme')
     const people = result.proposed_characters
     for (const person of people) {
       const proposedName = clean(person.name)
@@ -89,6 +186,8 @@ export function validateAgent(name: string, input: any, output: any, project?: a
         !/(?:女性|男性|女人|男人|女孩|男孩|女士|先生)$/.test(proposedName),
       '角色姓名是身份描述，请重新生成具体姓名', 'proposed_characters/name')
     }
+    check(people.length > 0, '请提供至少一个角色，信息不足时返回 needs_input', 'proposed_characters')
+    unique(people, 'character_id')
     if (people.length > 1) unique(people, 'name')
   }
   if (name === 'director') {
@@ -101,13 +200,11 @@ export function validateAgent(name: string, input: any, output: any, project?: a
     check(result.concepts.length === input.candidate_count, '候选数量与请求不一致', 'concepts')
     unique(result.concepts, 'concept_key')
     unique(result.concepts, 'title')
-    for (const concept of result.concepts) {
-      unique(concept.character_goals, 'character_id')
-      check(concept.character_goals.length === input.characters.length && concept.character_goals.every((g: any) => input.characters.some((c: any) => c.character_id === g.character_id)), '创意候选缺少有效主角', concept.concept_key)
-    }
+    const problems=castProblems(result.concepts,input.characters)
+    check(!problems.length,'创意目标须逐一对应角色卡。'+JSON.stringify(problems),'character_goals')
   }
-  if (name === 'writer') validateScript(result, input.characters)
-  if (name === 'storyboard') validateStoryboard(result, input.approved_script)
+  if (name === 'writer') validateScript(result, input.characters, input.brief?.goal === 'series_promotion' ? input.brief.target_duration_ms : undefined)
+  if (name === 'storyboard') validateStoryboard(result, input.approved_script, input.max_shot_count)
   if (name === 'art') {
     check(result.mode === input.mode, '美术任务模式不匹配', 'mode')
     if (input.mode === 'layout') {
@@ -131,7 +228,10 @@ export function validateAgent(name: string, input: any, output: any, project?: a
       const clearanceProblems = layoutClearanceProblems(layout)
       check(!clearanceProblems.length, clearanceProblems[0], 'layout/clearance_zones')
       for (const shot of layout.shots) {
-        check(shot.characters.every((person: any) => input.characters.some((source: any) => source.character_id === person.character_id)), '镜头动线引用了未知人物', shot.shot_id)
+        const visible = input.layout_context.shots.find((s: any) => s.shot_id === shot.shot_id).character_ids
+        unique(shot.characters, 'character_id')
+        check(shot.characters.every((person: any) => visible.includes(person.character_id) &&
+          input.characters.some((source: any) => source.character_id === person.character_id)), '镜头动线引用了未入画人物', shot.shot_id)
         shot.camera.x = clamp(shot.camera.x, 0, 10)
         shot.camera.y = clamp(shot.camera.y, 0, 8)
         for (const person of shot.characters) {
@@ -157,8 +257,15 @@ export function validateAgent(name: string, input: any, output: any, project?: a
     } else if (input.mode === 'prop_plan') {
       unique(result.props, 'prop_id')
       for (const prop of result.props) {
+        const scheduled:any[]=[]
+        for(const v of prop.views??[]){
+          check(!scheduled.some(a=>a.shot_id===v.shot_id&&a.start_s<v.end_s&&v.start_s<a.end_s),'同一道具的规划时段不能重叠',prop.prop_id)
+          scheduled.push(v)
+          const shot=input.prop_context.shots.find(s=>s.shot_id===v.shot_id)
+          check(shot && prop.shot_ids.includes(v.shot_id) && clean(v.view) && v.end_s>v.start_s && v.end_s*1000<=shot.duration_ms,'道具视图需要有效片段与起止时间',prop.prop_id)
+        }
         check(prop.shot_ids.every((shotId: string) => input.prop_context.shots.some((shot: any) => shot.shot_id === shotId)), '道具引用了组外镜头', prop.prop_id)
-        check(prop.needs_generation === (prop.category === 'story_prop'), '道具分类与是否生成不一致', prop.prop_id)
+        check(prop.needs_generation === (prop.category === 'story_prop'), '道具分类与是否生成不一致，story_prop 必须为 true，scene_dressing 必须为 false', prop.prop_id)
       }
     } else {
       unique(result.reference_map, 'character_id')
@@ -166,7 +273,10 @@ export function validateAgent(name: string, input: any, output: any, project?: a
     }
   }
   if (name === 'vfx') {
-    check(input.capabilities.first_frame && result.first_frame_ref === input.keyframe_ref && (!project || project.assets[result.first_frame_ref]?.kind === 'image'), '首帧必须是本项目已选关键帧', 'first_frame_ref')
+    if(input.video_mode==='references'){
+      check(input.keyframe_ref===null && result.first_frame_ref===null && input.video_references?.length &&
+        input.video_references.every(r=>!project || project.assets[r.ref]?.kind==='image'),'多素材模式只使用本次参考图，first_frame_ref 应为 null','first_frame_ref')
+    }else check(input.capabilities.first_frame && !!input.keyframe_ref && result.first_frame_ref === input.keyframe_ref && (!project || project.assets[result.first_frame_ref]?.kind === 'image'), '首帧必须是本项目已选关键帧', 'first_frame_ref')
     check(result.shot_id === input.approved_shot.shot_id && result.duration_ms === input.approved_shot.duration_ms && input.capabilities.supported_durations_ms.includes(result.duration_ms), '服务商不支持所需镜头时长', 'duration_ms')
     check(result.aspect_ratio === input.aspect_ratio && input.capabilities.aspect_ratios.includes(result.aspect_ratio), '服务商不支持所需画幅', 'aspect_ratio')
     check((!result.reference_assets.length || input.capabilities.character_references) && result.reference_assets.every((ref: string) => input.character_references.some((item: any) => item.asset_ref === ref)), '参考图不在本次输入或模型能力范围内', 'reference_assets')

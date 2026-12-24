@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node --experimental-transform-types src/server.ts",
     "test": "node --experimental-transform-types --test test/*.test.ts",
+    "eval:agents": "node --disable-warning=ExperimentalWarning --permission --allow-fs-read=src --allow-fs-read=test --allow-fs-read=scripts --allow-fs-read=contracts --allow-fs-read=public --allow-fs-read=node_modules --allow-fs-read=package.json --experimental-transform-types scripts/agent-eval.ts",
     "sample:real": "node --experimental-transform-types scripts/real-sample.ts"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clone, fixture } from '../src/common.ts'
+import { clone, fixture, hash } from '../src/common.ts'
 import { createSequel } from '../src/episodes.ts'
 import { queue } from '../src/jobs.ts'
 import { createProject, openStore } from '../src/store.ts'
@@ -24,6 +24,9 @@ test('续集引用已确认的人物、服装、场景和道具版本，换装�
   source.assets['unused@v1'] = { kind: 'image', file: 'unused.png', bytes: 10, character_id:'azhe' }
   source.assets['station@v1'] = { kind: 'image', file: 'station.png', bytes: 10, reference_kind:'location' }
   source.assets['case@v1'] = { kind: 'image', file: 'case.png', bytes: 10, reference_kind:'prop' }
+  // The synthetic file reader stands in for validated uploads. Keep each
+  // source digest distinct so the same rights checks run as in production.
+  for(const [ref,asset] of Object.entries(source.assets))asset.sha256=hash('offline:'+ref)
   const initial = { ...content, references: { azhe: 'azhe@v1', xiaolin: 'xiaolin@v1' },
     keyframes: Object.fromEntries(shots.map(s => [s.shot_id, 'station@v1'])),
     production: Object.fromEntries(shots.map(s => [s.shot_id, { location: 'station@v1', prop: 'case@v1' }])),
@@ -36,7 +39,7 @@ test('续集引用已确认的人物、服装、场景和道具版本，换装�
   const db = openStore(':memory:')
   try {
     db.save(source)
-    const make = (parent, number) => createSequel(parent, op, '末班车之后 · 站外', number)
+    const make = (parent, number) => createSequel(parent, op, '末班车之后 · 站外', number, ()=>null)
     const request = { expected_version: source.version, title: '末班车之后 · 站外' }
     assert.throws(() => db.sequel(source.id, dir, request, 'forbidden', make), /没有此操作权限/)
     const created = db.sequel(source.id, op, request, 'first', make).result

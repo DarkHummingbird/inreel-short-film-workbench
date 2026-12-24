@@ -3,10 +3,21 @@
   "title": "美术输入",
   "type": "object",
   "properties": {
+    "fact_table":{"type":"object","properties":{
+      "source":{"type":"array","items":{"type":"string"}},
+      "required":{"type":"array","items":{"type":"string"}},
+      "ending":{"type":["string","null"]},
+      "boundaries":{"type":"array","items":{"type":"object"}},
+      "freedom":{"type":"string"}
+    },"required":["source","required","ending","freedom"],"additionalProperties":false},
+    "approved_additions": { "type":"array", "items": { "type":"string", "minLength":1 } },
     "project_id": {
       "type": "string",
       "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
     },
+    "panel_source":{"type":"string","minLength":1},
+    "prop_view":{"type":"string","minLength":1,"maxLength":40},
+    "master_ref":{"type":"string","minLength":1},
     "sources": {
       "type": "array",
       "items": {
@@ -39,6 +50,12 @@
       },
       "minItems": 1
     },
+    "portrait_descriptions": {
+      "type":"array", "items":{"type":"object","required":["character_id","description"],
+        "properties":{"character_id":{"type":"string"},"description":{"type":"string"}},"additionalProperties":false}
+    },
+    "scene_description": {"type":"string","minLength":1},
+    "portrait_layout": {"enum":["three","four"]},
     "task_request": {
       "anyOf": [
         {
@@ -53,7 +70,7 @@
     "mode": {
       "enum": [
         "character",
-        "keyframe",
+        "keyframe", "visual_board",
         "layout",
         "prop_plan",
         "location",
@@ -61,9 +78,19 @@
         "location_view"
       ]
     },
+    "story_facts": {
+      "type": "object",
+      "properties": {
+        "premise": { "type": "string" },
+        "must_keep": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["premise", "must_keep"],
+      "additionalProperties": false
+    },
     "scene_context": {
       "type": "object",
       "properties": {
+        "spatial_cues": {"type":"array","items":{"type":"string","maxLength":480}},
         "scene_group_id": {
           "type": "string",
           "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -160,6 +187,11 @@
           "items": {
             "type": "object",
             "properties": {
+              "budget_ms": { "type": "integer", "minimum": 1 },
+              "audience_arc": {"type": "object", "properties": {"dramatic_function": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience_question": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_shift": {"type": "string", "minLength": 1, "pattern": "\\S"}, "transition_intent": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["dramatic_function", "audience_question", "emotional_shift", "transition_intent"], "additionalProperties": false},
+"source_event": { "type": "string", "minLength": 1 },
+              "reveal": { "type": "string", "minLength": 1 },
+              "sound": { "type": "string", "minLength": 1 },
               "beat_id": { "type": "string", "minLength": 1 },
               "scene": { "type": "string", "minLength": 1 },
               "action": { "type": "string", "minLength": 1 },
@@ -175,6 +207,7 @@
           "items": {
             "type": "object",
             "properties": {
+              "duration_ms":{"type":"integer","minimum":1},
               "shot_id": { "type": "string", "minLength": 1 },
               "scene_group_id": { "type": "string", "minLength": 1 },
               "scene": { "type": "string", "minLength": 1 },
@@ -183,7 +216,7 @@
               "start_state": { "type": "string", "minLength": 1 },
               "action": { "type": "string", "minLength": 1 },
               "end_state": { "type": "string", "minLength": 1 },
-              "character_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 0, "maxItems": 2 }
+              "character_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 0 }
             },
             "required": ["shot_id", "scene_group_id", "scene", "framing", "camera", "start_state", "action", "end_state", "character_ids"],
             "additionalProperties": false
@@ -202,6 +235,11 @@
           "items": {
             "type": "object",
             "properties": {
+              "budget_ms": { "type": "integer", "minimum": 1 },
+              "audience_arc": {"type": "object", "properties": {"dramatic_function": {"type": "string", "minLength": 1, "pattern": "\\S"}, "audience_question": {"type": "string", "minLength": 1, "pattern": "\\S"}, "emotional_shift": {"type": "string", "minLength": 1, "pattern": "\\S"}, "transition_intent": {"type": "string", "minLength": 1, "pattern": "\\S"}}, "required": ["dramatic_function", "audience_question", "emotional_shift", "transition_intent"], "additionalProperties": false},
+"source_event": { "type": "string", "minLength": 1 },
+              "reveal": { "type": "string", "minLength": 1 },
+              "sound": { "type": "string", "minLength": 1 },
               "beat_id": { "type": "string", "minLength": 1 },
               "scene": { "type": "string", "minLength": 1 },
               "action": { "type": "string", "minLength": 1 },
@@ -218,6 +256,8 @@
           "items": {
             "type": "object",
             "properties": {
+              "camera":{"type":"string"},
+              "duration_ms":{"type":"integer","minimum":1},
               "shot_id": { "type": "string", "minLength": 1 },
               "scene_group_id": { "type": "string", "minLength": 1 },
               "scene": { "type": "string", "minLength": 1 },
@@ -275,8 +315,7 @@
         ],
         "additionalProperties": false
       },
-      "minItems": 0,
-      "maxItems": 2
+      "minItems": 0
     },
     "character_references": {
       "type": "array",
@@ -331,8 +370,7 @@
                 "type": "string",
                 "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
               },
-              "minItems": 0,
-              "maxItems": 2
+              "minItems": 0
             },
             "scene": {
               "type": "string",
@@ -379,6 +417,7 @@
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
                   },
+                  "audio_source": { "enum": ["live", "playback", "voiceover", "offscreen"] },
                   "speaker_id": {
                     "type": "string",
                     "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,95}$"
@@ -451,7 +490,7 @@
         "properties": {
           "mode": {
             "enum": [
-              "keyframe",
+              "keyframe", "visual_board",
               "location",
               "prop",
               "location_view"
@@ -460,11 +499,10 @@
         }
       },
       "then": {
-        "properties": {
-          "shot": {
-            "type": "object"
-          }
-        }
+        "anyOf": [
+          {"properties":{"shot":{"type":"object"}}},
+          {"properties":{"mode":{"enum":["location","location_view"]},"shot":{"type":"null"}},"required":["scene_context"]}
+        ]
       },
       "else": {
         "properties": {

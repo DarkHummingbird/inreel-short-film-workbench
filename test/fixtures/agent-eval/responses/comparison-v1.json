@@ -1,0 +1,78 @@
+{
+  "config": {
+    "model": "synthetic-author",
+    "reviewer": "synthetic-author",
+    "skill": "s1",
+    "policy": "E",
+    "prompt": "p1",
+    "thinking": false,
+    "stream": false,
+    "visible": "opening-v1",
+    "version": "1",
+    "context": "fixed",
+    "budget": 4,
+    "price": "no-price"
+  },
+  "drafts": [
+    {
+      "id": "scene",
+      "scene": "地点乙",
+      "role": "地点甲",
+      "truth": "vfx",
+      "self": false,
+      "review": true,
+      "other": true,
+      "disputed": false,
+      "ruling": "accept",
+      "patch": "scene"
+    },
+    {
+      "id": "binding",
+      "scene": "地点甲",
+      "role": "地点乙",
+      "truth": "binding",
+      "self": true,
+      "review": true,
+      "other": false,
+      "disputed": true,
+      "ruling": "accept",
+      "patch": "wrong_field"
+    },
+    {
+      "id": "valid",
+      "scene": "地点甲",
+      "role": "地点甲",
+      "truth": "none",
+      "self": false,
+      "review": true,
+      "other": false,
+      "disputed": true,
+      "ruling": "dismiss",
+      "patch": "damage"
+    },
+    {
+      "id": "missed",
+      "scene": "地点乙",
+      "role": "地点甲",
+      "truth": "vfx",
+      "self": false,
+      "review": false,
+      "other": false,
+      "disputed": false,
+      "ruling": null,
+      "patch": null
+    },
+    {
+      "id": "stalled",
+      "scene": "地点乙",
+      "role": "地点甲",
+      "truth": "vfx",
+      "self": true,
+      "review": true,
+      "other": true,
+      "disputed": true,
+      "ruling": "accept",
+      "patch": "unchanged"
+    }
+  ]
+}

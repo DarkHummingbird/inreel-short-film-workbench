@@ -1,10 +1,33 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { mediaPath, persist, probe, render } from '../src/media.ts'
+import { mediaPath, mockImage, persist, probe, render } from '../src/media.ts'
+import { dataDir } from '../src/common.ts'
+
+test('字幕图层使用透明背景、苹方中等字重和可读性阴影', () => {
+  const source = readFileSync(new URL('../scripts/frame.swift', import.meta.url), 'utf8')
+  const layer = source.split('if !subtitle.isEmpty {')[1]
+  assert.ok(layer)
+  assert.doesNotMatch(layer,/setFill|NSBezierPath/)
+  assert.match(layer,/PingFangSC-Medium/)
+  assert.match(layer,/NSShadow/)
+  assert.match(layer,/\.strokeWidth: -0\.45/)
+})
+
+test('同一进程发现绘图工具比源码旧时会重新编译', { timeout: 30000 }, async () => {
+  const first = await mockImage(0)
+  const binary = join(dataDir, 'bin', 'frame')
+  const old = new Date(0)
+  utimesSync(binary, old, old)
+  const second = await mockImage(1)
+  assert.ok(statSync(binary).mtimeMs >= statSync(new URL('../scripts/frame.swift', import.meta.url)).mtimeMs)
+  for (const asset of [first, second]) {
+    try { unlinkSync(mediaPath(asset.file)) } catch {}
+  }
+})
 
 test('语言专属视频保留原生对白音轨并叠加字幕', { timeout: 30000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'native-audio-'))

@@ -27,15 +27,17 @@ async function temp<T>(run: (dir: string) => Promise<T>) {
   const dir = await mkdtemp(join(storage, 'work-'))
   try { return await run(dir) } finally { await rm(dir, { recursive: true, force: true }) }
 }
-export async function referenceJpeg(file: string, compact = false, ensureMinimum = false) {
+export async function referenceJpeg(file: string, compact = false, ensureMinimum = false,bytes?:Buffer) {
   return temp(async dir => {
+    const input=bytes?join(dir,'source'):mediaPath(file)
+    if(bytes)await writeFile(input,bytes)
     const output = join(dir, 'reference.jpg')
     const filter = ensureMinimum ? 'scale=240:240:force_original_aspect_ratio=increase:force_divisible_by=2' : compact ? 'scale=512:512:force_original_aspect_ratio=decrease:force_divisible_by=2' : null
-    await ff(['-i', mediaPath(file), '-frames:v', '1', ...(filter ? ['-vf',filter] : []), '-q:v', compact ? '5' : '3', output])
+    await ff(['-i', input, '-frames:v', '1', ...(filter ? ['-vf',filter] : []), '-q:v', compact ? '5' : '3', output])
     return readFile(output)
   })
 }
-export async function locationPropReference(location: string, props: string | string[]) {
+export async function locationPropReference(location: string, props: string | string[],bytes?:Buffer[]) {
   return temp(async dir => {
     const output = join(dir, 'location-prop.jpg')
     const files = (Array.isArray(props) ? props : [props]).filter(Boolean)
@@ -48,7 +50,12 @@ export async function locationPropReference(location: string, props: string | st
     const propSheet = files.length === 1 ? '[p0]null[props]' : `${stack}xstack=inputs=${files.length}:layout=${layout}:fill=white[props]`
     const filter = `${prepared};${propSheet};` +
       `[0:v]scale=-2:${rows * 512}[location];[location][props]hstack=inputs=2[out]`
-    await ff(['-i', mediaPath(location), ...files.flatMap(file => ['-i', mediaPath(file)]), '-filter_complex',
+    const inputs=bytes?await Promise.all(bytes.map(async (data,i)=>{
+      const input=join(dir,'source-'+i)
+      await writeFile(input,data)
+      return input
+    })):[location,...files].map(mediaPath)
+    await ff([...inputs.flatMap(file=>['-i',file]), '-filter_complex',
       filter, '-map', '[out]', '-frames:v', '1', '-q:v', '5', output])
     return readFile(output)
   })
@@ -70,14 +77,15 @@ export async function persist(bytes: Buffer, ext: string, info: any = {}) {
 }
 let compile: Promise<unknown> | undefined
 async function frame(output: string, shot: number, subtitle = '') {
-  compile ??= (async () => {
-    const source = join(root, 'scripts/frame.swift')
-    const compiled = await stat(pngHelper).catch(() => null)
-    if (compiled && compiled.mtimeMs >= (await stat(source)).mtimeMs) return
-    await mkdir(join(dataDir, 'bin'), { recursive: true })
-    await exec('swiftc', ['-module-cache-path', join(dataDir, 'bin/swift-cache'), source, '-o', pngHelper], { timeout: 120000 })
-  })().catch(error => { compile = undefined; throw error })
-  await compile
+  const source = join(root, 'scripts/frame.swift')
+  const [compiled, sourceInfo] = await Promise.all([stat(pngHelper).catch(() => null), stat(source)])
+  if (!compiled || compiled.mtimeMs < sourceInfo.mtimeMs) {
+    compile ??= (async () => {
+      await mkdir(join(dataDir, 'bin'), { recursive: true })
+      await exec('swiftc', ['-module-cache-path', join(dataDir, 'bin/swift-cache'), source, '-o', pngHelper], { timeout: 120000 })
+    })()
+    try { await compile } finally { compile = undefined }
+  }
   await exec(pngHelper, [output, String(shot), subtitle], { timeout: 15000 })
 }
 export async function mockImage(shot: number) {

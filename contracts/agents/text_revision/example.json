@@ -1,0 +1,14 @@
+{
+  "input": {
+    "scope": "剧本 · 结尾",
+    "value": "两个人走出车站。",
+    "instruction": "让他们走慢一点",
+    "requirements": {},
+    "context": {}
+  },
+  "output": {
+    "value": "两个人放慢脚步，走出车站。",
+    "note": "放慢了人物离开时的步伐。",
+    "requirement": null
+  }
+}
